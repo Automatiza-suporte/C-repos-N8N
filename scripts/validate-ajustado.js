@@ -32,6 +32,17 @@ check('localizar audio NÃO usa break', la && !la.parameters.jsCode.includes('br
 check('localizar audio produz possui_audio', la && la.parameters.jsCode.includes('possui_audio'));
 check('localizar audio produz array audios', la && /audios\s*:\s*audios/.test(la.parameters.jsCode));
 
+// Task 4 — novos nós
+const sep = byName['separar audio'];
+const agr = byName['agrupar transcricoes'];
+check('separar audio existe e é Code', !!sep && sep.type === 'n8n-nodes-base.code');
+check('separar audio faz fan-out (forEach)', sep && sep.parameters.jsCode.includes('forEach'));
+check('separar audio define audio_index', sep && sep.parameters.jsCode.includes('audio_index'));
+check('agrupar transcricoes existe e é Code', !!agr && agr.type === 'n8n-nodes-base.code');
+check('agrupar transcricoes NÃO referencia $(\'áudio\') (bug do teste)', agr && !agr.parameters.jsCode.includes("$('áudio')"));
+check('agrupar transcricoes referencia separar audio', agr && agr.parameters.jsCode.includes("$('separar audio')"));
+check('agrupar transcricoes concatena por Áudio N', agr && agr.parameters.jsCode.includes('Áudio'));
+
 // Task 3 — If sobre possui_audio
 const ifNode = byName['If'];
 check('If existe', !!ifNode && ifNode.type === 'n8n-nodes-base.if');

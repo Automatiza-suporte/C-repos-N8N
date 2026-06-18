@@ -54,6 +54,122 @@ for (const item of items) {
 
 return resultado;`;
 
+// Task 4 — nó separar audio (fan-out 1 item por áudio)
+const separarAudio = {
+  parameters: {
+    jsCode:
+`const resultado = [];
+
+for (const item of items) {
+  const dados = item.json;
+
+  if (!dados.possui_audio || !dados.audios || dados.audios.length === 0) {
+    resultado.push({
+      json: {
+        ticket_id: dados.ticket_id,
+        assunto: dados.assunto,
+        ticket_original: dados.ticket_original,
+        possui_audio: false,
+        audio_id: null,
+        audio_url: null,
+        audio_index: 0,
+        total_audios: 0
+      }
+    });
+    continue;
+  }
+
+  dados.audios.forEach((audio, index) => {
+    resultado.push({
+      json: {
+        ticket_id: dados.ticket_id,
+        assunto: dados.assunto,
+        ticket_original: dados.ticket_original,
+        possui_audio: true,
+        audio_id: audio.audio_id,
+        audio_url: audio.audio_url,
+        action_id: audio.action_id,
+        action_createdDate: audio.action_createdDate,
+        audio_index: index + 1,
+        total_audios: dados.audios.length
+      }
+    });
+  });
+}
+
+return resultado;`
+  },
+  type: 'n8n-nodes-base.code',
+  typeVersion: 2,
+  position: [-16, 416],
+  id: 'separar-audio-0001',
+  name: 'separar audio'
+};
+
+// Task 4 — nó agrupar transcricoes (reagrupa por ticket; pareamento CORRETO)
+const agruparTranscricoes = {
+  parameters: {
+    jsCode:
+`const fontes = $('separar audio').all();
+const entrada = $input.all();
+const grupos = {};
+
+for (let i = 0; i < entrada.length; i++) {
+  const item = entrada[i];
+  const j = item.json;
+
+  let srcIndex = i;
+  const pi = item.pairedItem;
+  if (typeof pi === 'number') srcIndex = pi;
+  else if (pi && typeof pi.item === 'number') srcIndex = pi.item;
+
+  const base = ((fontes[srcIndex] || fontes[i] || {}).json) || {};
+  const ticketId = base.ticket_id;
+  if (ticketId == null) continue;
+
+  const transcricao =
+    j.results?.channels?.[0]?.alternatives?.[0]?.paragraphs?.transcript ||
+    j.results?.channels?.[0]?.alternatives?.[0]?.transcript ||
+    '';
+
+  if (!grupos[ticketId]) {
+    grupos[ticketId] = {
+      ticket_id: ticketId,
+      assunto: base.assunto,
+      ticket_original: base.ticket_original,
+      transcricoes: []
+    };
+  }
+
+  grupos[ticketId].transcricoes.push({
+    audio_index: base.audio_index || 0,
+    audio_id: base.audio_id || '',
+    texto: transcricao
+  });
+}
+
+return Object.values(grupos).map(g => ({
+  json: {
+    ticket_id: g.ticket_id,
+    assunto: g.assunto,
+    ticket_original: g.ticket_original,
+    transcricao_audio: g.transcricoes
+      .filter(t => t.texto && t.texto.trim() !== '')
+      .sort((a, b) => a.audio_index - b.audio_index)
+      .map(t => \`Áudio \${t.audio_index}:\\n\${t.texto}\`)
+      .join('\\n\\n')
+  }
+}));`
+  },
+  type: 'n8n-nodes-base.code',
+  typeVersion: 2,
+  position: [704, 416],
+  id: 'agrupar-transcricoes-0001',
+  name: 'agrupar transcricoes'
+};
+
+wf.nodes.push(separarAudio, agruparTranscricoes);
+
 // Task 3 — If: condição booleana sobre possui_audio
 node('If').parameters.conditions.conditions = [
   {
