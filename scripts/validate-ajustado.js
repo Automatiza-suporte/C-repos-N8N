@@ -43,6 +43,22 @@ check('agrupar transcricoes NÃO referencia $(\'áudio\') (bug do teste)', agr &
 check('agrupar transcricoes referencia separar audio', agr && agr.parameters.jsCode.includes("$('separar audio')"));
 check('agrupar transcricoes concatena por Áudio N', agr && agr.parameters.jsCode.includes('Áudio'));
 
+// Task 7 — nós de produção preservados byte-a-byte
+const srcByName = {};
+for (const n of src.nodes) srcByName[n.name] = n;
+function preservado(nome) {
+  return JSON.stringify(byName[nome].parameters) === JSON.stringify(srcByName[nome].parameters);
+}
+check('ultimo id preservado', preservado('ultimo id'));
+check('buscar ticket preservado', preservado('buscar ticket'));
+check('Code in JavaScript (dedup) preservado', preservado('Code in JavaScript'));
+check('insercao data base preservado', preservado('insercao data base'));
+check('Felipe Junior (prompt) preservado', preservado('Felipe Junior'));
+check('baixar audio preservado', preservado('baixar audio'));
+check('HTTP Request (Deepgram) preservado', preservado('HTTP Request'));
+check('Buscar Detalhe Ticket preservado', preservado('Buscar Detalhe Ticket'));
+check('credenciais OpenAI preservadas', JSON.stringify(byName['OpenAI Chat Model'].credentials) === JSON.stringify(srcByName['OpenAI Chat Model'].credentials));
+
 // Task 6 — conexões
 const C = out.connections;
 function liga(de, para, idx) {
