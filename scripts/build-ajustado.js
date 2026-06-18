@@ -14,6 +14,46 @@ function node(name) {
 
 // === As transformações serão adicionadas aqui nas próximas tarefas ===
 
+// Task 2 — localizar audio: capturar TODOS os áudios de TODAS as actions
+node('localizar audio').parameters.jsCode =
+`const resultado = [];
+
+for (const item of items) {
+  const ticket = item.json;
+
+  const audios = [];
+
+  for (const action of ticket.actions || []) {
+    const html = action.htmlDescription || action.description || '';
+
+    const matches = [...html.matchAll(/records\\?id=([^"'<>\\s&]+)/gi)];
+
+    for (const match of matches) {
+      const audioId = match[1];
+
+      audios.push({
+        audio_id: audioId,
+        audio_url: \`https://server7.ipcom.com.br:6016/records?id=\${audioId}\`,
+        action_id: action.id,
+        action_createdDate: action.createdDate || null
+      });
+    }
+  }
+
+  resultado.push({
+    json: {
+      ticket_id: ticket.id,
+      assunto: ticket.subject,
+      ticket_original: ticket,
+      possui_audio: audios.length > 0,
+      total_audios: audios.length,
+      audios: audios
+    }
+  });
+}
+
+return resultado;`;
+
 wf.name = 'Felipe Junior - Ajustado';
 fs.writeFileSync(OUT, JSON.stringify(wf, null, 2), 'utf8');
 console.log('gerado:', OUT, '| nós:', wf.nodes.length);

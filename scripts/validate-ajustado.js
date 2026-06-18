@@ -24,5 +24,13 @@ for (const n of out.nodes) byName[n.name] = n;
 check('saída é JSON com nodes/connections', Array.isArray(out.nodes) && typeof out.connections === 'object');
 check('tem 2 nós a mais que a fonte (separar audio + agrupar transcricoes)', out.nodes.length === src.nodes.length + 2);
 
+// Task 2 — localizar audio multi-áudio
+const la = byName['localizar audio'];
+check('localizar audio existe e é Code', !!la && la.type === 'n8n-nodes-base.code');
+check('localizar audio usa matchAll', la && la.parameters.jsCode.includes('matchAll'));
+check('localizar audio NÃO usa break', la && !la.parameters.jsCode.includes('break'));
+check('localizar audio produz possui_audio', la && la.parameters.jsCode.includes('possui_audio'));
+check('localizar audio produz array audios', la && /audios\s*:\s*audios/.test(la.parameters.jsCode));
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
