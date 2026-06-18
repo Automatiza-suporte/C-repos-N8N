@@ -32,5 +32,12 @@ check('localizar audio NÃO usa break', la && !la.parameters.jsCode.includes('br
 check('localizar audio produz possui_audio', la && la.parameters.jsCode.includes('possui_audio'));
 check('localizar audio produz array audios', la && /audios\s*:\s*audios/.test(la.parameters.jsCode));
 
+// Task 3 — If sobre possui_audio
+const ifNode = byName['If'];
+check('If existe', !!ifNode && ifNode.type === 'n8n-nodes-base.if');
+const cond = ifNode && ifNode.parameters.conditions.conditions[0];
+check('If lê possui_audio', cond && String(cond.leftValue).includes('possui_audio'));
+check('If usa operador boolean', cond && cond.operator.type === 'boolean');
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

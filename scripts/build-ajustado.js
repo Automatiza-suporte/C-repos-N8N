@@ -54,6 +54,16 @@ for (const item of items) {
 
 return resultado;`;
 
+// Task 3 — If: condição booleana sobre possui_audio
+node('If').parameters.conditions.conditions = [
+  {
+    id: 'cond-possui-audio-0001',
+    leftValue: '={{ $json.possui_audio }}',
+    rightValue: '',
+    operator: { type: 'boolean', operation: 'true', singleValue: true }
+  }
+];
+
 wf.name = 'Felipe Junior - Ajustado';
 fs.writeFileSync(OUT, JSON.stringify(wf, null, 2), 'utf8');
 console.log('gerado:', OUT, '| nós:', wf.nodes.length);
