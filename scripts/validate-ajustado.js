@@ -43,6 +43,26 @@ check('agrupar transcricoes NÃO referencia $(\'áudio\') (bug do teste)', agr &
 check('agrupar transcricoes referencia separar audio', agr && agr.parameters.jsCode.includes("$('separar audio')"));
 check('agrupar transcricoes concatena por Áudio N', agr && agr.parameters.jsCode.includes('Áudio'));
 
+// Task 6 — conexões
+const C = out.connections;
+function liga(de, para, idx) {
+  const saidas = C[de] && C[de].main && C[de].main[idx || 0];
+  return Array.isArray(saidas) && saidas.some(s => s.node === para);
+}
+check('Buscar Detalhe Ticket -> localizar audio', liga('Buscar Detalhe Ticket', 'localizar audio'));
+check('localizar audio -> If', liga('localizar audio', 'If'));
+check('If(true) -> separar audio', liga('If', 'separar audio', 0));
+check('If(false) -> Felipe Junior', liga('If', 'Felipe Junior', 1));
+check('separar audio -> baixar audio', liga('separar audio', 'baixar audio'));
+check('baixar audio -> HTTP Request', liga('baixar audio', 'HTTP Request'));
+check('HTTP Request -> agrupar transcricoes', liga('HTTP Request', 'agrupar transcricoes'));
+check('agrupar transcricoes -> Preparar dados para IA', liga('agrupar transcricoes', 'Preparar dados para IA'));
+check('Preparar dados para IA -> Felipe Junior', liga('Preparar dados para IA', 'Felipe Junior'));
+check('Felipe Junior -> insercao data base', liga('Felipe Junior', 'insercao data base'));
+// preservadas
+check('Code in JavaScript -> Buscar Detalhe Ticket', liga('Code in JavaScript', 'Buscar Detalhe Ticket'));
+check('buscar ticket -> Code in JavaScript', liga('buscar ticket', 'Code in JavaScript'));
+
 // Task 5 — Preparar dados para IA como pass-through
 const prep = byName['Preparar dados para IA'];
 check('Preparar dados existe', !!prep && prep.type === 'n8n-nodes-base.code');

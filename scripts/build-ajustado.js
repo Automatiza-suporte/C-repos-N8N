@@ -170,6 +170,23 @@ return Object.values(grupos).map(g => ({
 
 wf.nodes.push(separarAudio, agruparTranscricoes);
 
+// Task 6 — reconfigurar conexões (preservando as demais)
+const conn = wf.connections;
+conn['Buscar Detalhe Ticket'] = { main: [[{ node: 'localizar audio', type: 'main', index: 0 }]] };
+conn['localizar audio']       = { main: [[{ node: 'If', type: 'main', index: 0 }]] };
+conn['If'] = { main: [
+  [{ node: 'separar audio', type: 'main', index: 0 }],   // true
+  [{ node: 'Felipe Junior', type: 'main', index: 0 }]    // false
+] };
+conn['separar audio'] = { main: [[{ node: 'baixar audio', type: 'main', index: 0 }]] };
+conn['baixar audio']  = { main: [[{ node: 'HTTP Request', type: 'main', index: 0 }]] };
+conn['HTTP Request']  = { main: [[{ node: 'agrupar transcricoes', type: 'main', index: 0 }]] };
+conn['agrupar transcricoes'] = { main: [[{ node: 'Preparar dados para IA', type: 'main', index: 0 }]] };
+conn['Preparar dados para IA'] = { main: [[{ node: 'Felipe Junior', type: 'main', index: 0 }]] };
+// Felipe Junior -> insercao data base, buscar ticket -> Code in JavaScript,
+// Code in JavaScript -> Buscar Detalhe Ticket, Start/ultimo id e OpenAI Chat Model
+// permanecem como na fonte (não sobrescritos).
+
 // Task 5 — Preparar dados para IA: pass-through por ticket (já vem combinado)
 const prep = node('Preparar dados para IA');
 delete prep.parameters.mode; // volta ao padrão runOnceForAllItems
