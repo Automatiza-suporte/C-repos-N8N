@@ -43,6 +43,13 @@ check('agrupar transcricoes NÃO referencia $(\'áudio\') (bug do teste)', agr &
 check('agrupar transcricoes referencia separar audio', agr && agr.parameters.jsCode.includes("$('separar audio')"));
 check('agrupar transcricoes concatena por Áudio N', agr && agr.parameters.jsCode.includes('Áudio'));
 
+// Task 5 — Preparar dados para IA como pass-through
+const prep = byName['Preparar dados para IA'];
+check('Preparar dados existe', !!prep && prep.type === 'n8n-nodes-base.code');
+check('Preparar dados NÃO usa runOnceForEachItem', prep && prep.parameters.mode !== 'runOnceForEachItem');
+check('Preparar dados repassa transcricao_audio', prep && prep.parameters.jsCode.includes('transcricao_audio'));
+check('Preparar dados NÃO referencia localizar audio', prep && !prep.parameters.jsCode.includes("$('localizar audio')"));
+
 // Task 3 — If sobre possui_audio
 const ifNode = byName['If'];
 check('If existe', !!ifNode && ifNode.type === 'n8n-nodes-base.if');

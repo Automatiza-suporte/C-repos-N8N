@@ -170,6 +170,22 @@ return Object.values(grupos).map(g => ({
 
 wf.nodes.push(separarAudio, agruparTranscricoes);
 
+// Task 5 — Preparar dados para IA: pass-through por ticket (já vem combinado)
+const prep = node('Preparar dados para IA');
+delete prep.parameters.mode; // volta ao padrão runOnceForAllItems
+prep.parameters.jsCode =
+`return items.map(item => {
+  const j = item.json;
+  return {
+    json: {
+      ticket_id: j.ticket_id,
+      assunto: j.assunto,
+      ticket_original: j.ticket_original,
+      transcricao_audio: j.transcricao_audio || ''
+    }
+  };
+});`;
+
 // Task 3 — If: condição booleana sobre possui_audio
 node('If').parameters.conditions.conditions = [
   {
