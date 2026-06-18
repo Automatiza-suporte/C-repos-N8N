@@ -43,6 +43,19 @@ check('agrupar transcricoes NÃO referencia $(\'áudio\') (bug do teste)', agr &
 check('agrupar transcricoes referencia separar audio', agr && agr.parameters.jsCode.includes("$('separar audio')"));
 check('agrupar transcricoes concatena por Áudio N', agr && agr.parameters.jsCode.includes('Áudio'));
 
+// Task 8 — sanidade final
+check('settings preservado', JSON.stringify(out.settings) === JSON.stringify(src.settings));
+check('workflow inativo (active=false) para revisão manual', out.active === false);
+check('todos os destinos de conexão existem como nós', (() => {
+  const nomes = new Set(out.nodes.map(n => n.name));
+  for (const de of Object.keys(out.connections)) {
+    for (const grupo of (out.connections[de].main || [])) {
+      for (const c of (grupo || [])) if (!nomes.has(c.node)) return false;
+    }
+  }
+  return true;
+})());
+
 // Task 7 — nós de produção preservados byte-a-byte
 const srcByName = {};
 for (const n of src.nodes) srcByName[n.name] = n;
