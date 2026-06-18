@@ -118,8 +118,6 @@ for (let i = 0; i < entrada.length; i++) {
   const item = entrada[i];
   const j = item.json;
 
-  // Resolve a fonte (item de "separar audio") correspondente a esta transcrição.
-  // 1) vínculo nativo do n8n; 2) pairedItem (number/objeto/array); 3) posicional.
   let base = null;
 
   try {
@@ -133,7 +131,13 @@ for (let i = 0; i < entrada.length; i++) {
     if (typeof pi === 'number') srcIndex = pi;
     else if (Array.isArray(pi) && pi.length && pi[0] && typeof pi[0].item === 'number') srcIndex = pi[0].item;
     else if (pi && typeof pi.item === 'number') srcIndex = pi.item;
-    base = ((fontes[srcIndex] || fontes[i] || {}).json) || {};
+
+    if (fontes[srcIndex]) {
+      base = fontes[srcIndex].json;
+    } else {
+      console.warn('agrupar transcricoes: pareamento posicional usado para o item ' + i + ' (sem vínculo de item do n8n)');
+      base = ((fontes[i] || {}).json) || {};
+    }
   }
 
   const ticketId = base.ticket_id;
@@ -165,10 +169,10 @@ return Object.values(grupos).map(g => ({
     ticket_id: g.ticket_id,
     assunto: g.assunto,
     ticket_original: g.ticket_original,
+    total_audios: g.transcricoes.length,
     transcricao_audio: g.transcricoes
-      .filter(t => t.texto && t.texto.trim() !== '')
       .sort((a, b) => a.audio_index - b.audio_index)
-      .map(t => \`Áudio \${t.audio_index}:\\n\${t.texto}\`)
+      .map(t => \`Áudio \${t.audio_index}:\\n\${t.texto && t.texto.trim() !== '' ? t.texto : '(transcrição indisponível)'}\`)
       .join('\\n\\n')
   }
 }));`

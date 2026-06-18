@@ -110,5 +110,48 @@ check('If usa operador boolean', cond && cond.operator.type === 'boolean');
 check('agrupar transcricoes usa itemMatching', agr && agr.parameters.jsCode.includes('itemMatching'));
 check('agrupar transcricoes trata pairedItem em array (Array.isArray(pi))', agr && agr.parameters.jsCode.includes('Array.isArray(pi)'));
 
+// Testes de execução dos jsCode embutidos (fixtures determinísticos)
+function runCode(jsCode, argNames, args) {
+  return new Function(...argNames, jsCode)(...args);
+}
+
+const ticketFixture = {
+  id: 264258,
+  subject: 'Ticket teste',
+  actions: [
+    { id: 1, htmlDescription: 'ligacao <a href="x/records?id=AAA&foo=1">audio</a>' },
+    { id: 2, htmlDescription: 'retorno <a href="y/records?id=BBB">audio</a>' }
+  ]
+};
+
+const laOut = runCode(byName['localizar audio'].parameters.jsCode, ['items'], [[{ json: ticketFixture }]]);
+check('exec localizar audio: 1 ticket de saída', laOut.length === 1);
+check('exec localizar audio: possui_audio true', laOut[0].json.possui_audio === true);
+check('exec localizar audio: total_audios 2', laOut[0].json.total_audios === 2);
+check('exec localizar audio: ids AAA,BBB (regex corta &)', laOut[0].json.audios.map(a => a.audio_id).join(',') === 'AAA,BBB');
+
+const saOut = runCode(byName['separar audio'].parameters.jsCode, ['items'], [laOut]);
+check('exec separar audio: 2 itens (fan-out)', saOut.length === 2);
+check('exec separar audio: audio_index 1,2', saOut.map(i => i.json.audio_index).join(',') === '1,2');
+
+const $mock = () => ({ all: () => saOut, itemMatching: (i) => saOut[i] });
+const deepgramOk = [
+  { json: { results: { channels: [{ alternatives: [{ transcript: 'primeira ligacao' }] }] } } },
+  { json: { results: { channels: [{ alternatives: [{ transcript: 'segunda ligacao' }] }] } } }
+];
+const agOut = runCode(byName['agrupar transcricoes'].parameters.jsCode, ['$', '$input'], [$mock, { all: () => deepgramOk }]);
+check('exec agrupar: 1 ticket', agOut.length === 1);
+check('exec agrupar: ticket_id 264258', String(agOut[0].json.ticket_id) === '264258');
+check('exec agrupar: Áudio 1 e 2 na ordem certa', /Áudio 1:[\s\S]*primeira[\s\S]*Áudio 2:[\s\S]*segunda/.test(agOut[0].json.transcricao_audio));
+check('exec agrupar: total_audios 2', agOut[0].json.total_audios === 2);
+
+const deepgramFalha = [
+  { json: { results: { channels: [{ alternatives: [{ transcript: 'ok' }] }] } } },
+  { json: {} }
+];
+const agFalha = runCode(byName['agrupar transcricoes'].parameters.jsCode, ['$', '$input'], [$mock, { all: () => deepgramFalha }]);
+check('exec agrupar: áudio sem transcrição vira placeholder', agFalha[0].json.transcricao_audio.includes('(transcrição indisponível)'));
+check('exec agrupar: placeholder não some (total_audios 2)', agFalha[0].json.total_audios === 2);
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
