@@ -41,7 +41,7 @@ add({
 codeNode('buscar análises', [-1020, 0], MYSQL +
 `const equipes = [
   'Equipe Vermelha','Equipe Amarela','Banco de Dados','Equipe Verde',
-  'Equipe Azul','Fiscal','Receptivo Automatiza','CSM Multifarma','Academia Automatiza'
+  'Equipe Azul','Fiscal','Receptivo Automatiza'
 ];
 
 const rows = await new Promise((resolve, reject) => {

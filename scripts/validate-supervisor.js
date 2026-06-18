@@ -23,7 +23,7 @@ check('nó Start (scheduleTrigger) existe', byName['Start'] && byName['Start'].t
 const ba = byName['buscar análises'];
 check('buscar análises existe (Code)', !!ba && ba.type === 'n8n-nodes-base.code');
 check('buscar análises filtra dia anterior', ba && ba.parameters.jsCode.includes('CURDATE() - INTERVAL 1 DAY'));
-check('buscar análises filtra 9 equipes (LOWER TRIM IN)', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe)) IN') && ba.parameters.jsCode.includes('Academia Automatiza'));
+check('buscar análises filtra 7 equipes (LOWER TRIM IN)', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe)) IN') && ba.parameters.jsCode.includes('Receptivo Automatiza') && !ba.parameters.jsCode.includes('Academia Automatiza') && !ba.parameters.jsCode.includes('CSM Multifarma'));
 check('buscar análises idempotente (NOT IN auditoria)', ba && ba.parameters.jsCode.includes('NOT IN') && ba.parameters.jsCode.includes('ticket_auditoria_ia'));
 check('buscar análises filtra case-insensitive', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe))') && ba.parameters.jsCode.includes('toLowerCase'));
 
