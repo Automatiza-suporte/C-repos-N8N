@@ -19,7 +19,9 @@ O Bloco B foi faseado em:
 
 Toda manhã às 07:00, ler as análises do dia anterior (já auditadas pelo Bloco A),
 calcular métricas e distribuir mensagens no Discord para analistas, supervisores e
-gerência, via webhook por canal (privado por pessoa).
+gerência, via webhook por canal (privado por pessoa). Cobre **7 equipes do ongoing**:
+Equipe Vermelha, Equipe Amarela, Banco de Dados, Equipe Verde, Equipe Azul, Fiscal e
+Receptivo Automatiza.
 
 ## Decisões travadas (do brainstorming)
 
@@ -27,7 +29,9 @@ gerência, via webhook por canal (privado por pessoa).
 2. **Feedback individual híbrido:** métricas calculadas por SQL/JS (exatas); um parágrafo
    curto de IA (gpt-4.1-mini) gera só pontos fortes/oportunidades a partir das métricas +
    falhas. A IA não inventa números.
-3. **Alertas multi-sinal vs média de 7 dias** (não comparar com um único dia).
+3. **Alertas por equipe vs média de 7 dias**, com quatro sinais: **volume ±50%**, **nota
+   média do dia < 7**, **pico de `risco_cancelamento='alto'`** e **pico de
+   `sentimento_cliente='negativo'`**.
 4. **Roteamento:**
    - Analista → seu próprio feedback.
    - Supervisor → feedback de **todos os analistas da(s) sua(s) equipe(s)** + relatório
@@ -74,9 +78,10 @@ CREATE TABLE IF NOT EXISTS discord_envios (
 1. **Start** (07:00).
 2. **carregar dados** — 3 consultas MySQL (Code node, padrão `mysql`):
    - `analises_d1`: tickets de `date(data_finalizacao)=curdate()-1` com
-     `LOWER(TRIM(equipe)) IN (<9 equipes minúsculas>)`.
-   - `hist_7d`: por equipe, volume e nota média de cada um dos últimos 7 dias (para a
-     base de comparação dos alertas).
+     `LOWER(TRIM(equipe)) IN (<7 equipes minúsculas>)`.
+   - `hist_7d`: por equipe e por dia (últimos 7 dias): total de tickets (volume), nota
+     média, contagem de `risco_cancelamento='alto'` e contagem de
+     `sentimento_cliente='negativo'` — base de comparação dos alertas.
    - `mapa`: `SELECT * FROM colaborador_discord WHERE ativo='S'`.
    Saída: um item único com `{ analises, hist, mapa }`.
 3. **Quatro ramos** (cada um Code + opcional IA), produzindo itens
@@ -95,16 +100,21 @@ CREATE TABLE IF NOT EXISTS discord_envios (
        equipe(s) presentes nos tickets da pessoa naquele dia.
 
    - **Papel 4 — Rankings TOP 10** (`tipo='ranking'`):
-     - Global nas 9 equipes: TOP 10 nota média (mínimo de N tickets para entrar, N=3),
+     - Global nas 7 equipes: TOP 10 nota média (mínimo de N tickets para entrar, N=3),
        TOP 10 produtividade (qtd), TOP 10 menor tempo médio, TOP 10 "melhores
        atendentes" (índice composto: nota média + produção normalizada).
      - **Destino:** todos os supervisores + gerência.
 
    - **Papel 5 — Alertas operacionais** (`tipo='alerta'`):
-     - Por equipe, compara D-1 com a média dos últimos 7 dias (de `hist_7d`):
-       dispara se volume desviar > ±50% da média, OU nota média do dia < 7, OU houver
-       pico de `risco_cancelamento='alto'` (acima da média + margem). Gera alerta só
-       para equipes que disparam.
+     - Por equipe, compara D-1 com a média dos últimos 7 dias (de `hist_7d`). Quatro sinais:
+       - **volume ±50%:** volume de D-1 desvia mais de ±50% da média_7d de volume.
+       - **nota baixa:** nota média do dia < 7.
+       - **pico de risco alto:** contagem de `risco_cancelamento='alto'` em D-1 ≥
+         `max(2, média_7d_risco * 1.5)`.
+       - **pico de sentimento negativo:** contagem de `sentimento_cliente='negativo'` em
+         D-1 ≥ `max(2, média_7d_neg * 1.5)`.
+       Gera alerta só para as equipes que disparam ao menos um sinal (o alerta lista
+       quais sinais dispararam e os números do dia vs. média).
      - **Destino:** supervisor da equipe + gerência.
 
    - **Papel 6 — Relatório gerencial por equipe** (`tipo='gerencial'`):
@@ -173,16 +183,15 @@ Os nomes vão no roster como `nome_exibicao` e `nome_normalizado=LOWER(TRIM(nome
 - **Fiscal:** DANIEL JUNEO FERREIRA, NILGLAUBER, ARTHUR S. AQUINO ALKIMIM;
   supervisor: RODRIGO DIAS ROCHA.
 - **Receptivo Automatiza:** Pedro Henrique Veloso Souza; supervisor: felipe alquimim.
-- **CSM Multifarma:** (sem membros informados — roster vazio; equipe mantida para
-  agregados/relatórios quando houver tickets).
-- **Academia Automatiza:** (sem membros informados — idem).
 - **Gerência:** felipe alquimim (papel='gerente').
 
+> CSM Multifarma e Academia Automatiza ficam **fora de escopo** (seus analistas são
+> supervisionados por outras equipes); não entram no filtro nem no roster.
+>
 > Observação: nomes com inconsistência de caixa/espaços (ex.: `Brendon Thiago `,
 > `CLEUBER PEREIRA DE ALMEIDA    C`) são normalizados via `LOWER(TRIM())`; o roster usa o
 > nome limpo. Pessoas repetidas em duas equipes (JOSE AUGUSTO) entram com uma linha por
-> equipe (mesmo webhook). Equipes sem membros informados não geram feedback individual,
-> mas seguem nos agregados/relatórios se houver tickets.
+> equipe (mesmo webhook).
 
 ## Testes (sem n8n executável neste ambiente)
 
@@ -193,7 +202,8 @@ Validador que checa a estrutura do JSON (nós, conexões, modelos, `active:false
   contagem de sentimentos correta.
 - **rankings:** lista de analistas → TOP por nota respeita o mínimo de N tickets.
 - **alertas:** equipe com volume = 2× a média 7d → alerta de volume; nota média do dia
-  = 6 → alerta de nota; sem desvio → nenhum alerta.
+  = 6 → alerta de nota; risco alto do dia ≥ 1.5× a média → alerta de risco; sentimento
+  negativo do dia ≥ 1.5× a média → alerta de sentimento; sem desvio → nenhum alerta.
 - **roteamento:** dado `equipe`, resolve supervisor e gerência corretos; pessoa sem
   webhook é pulada.
 - **montagem/truncamento:** conteúdo > 2000 chars é quebrado em ≥2 partes.
@@ -206,7 +216,8 @@ Validador que checa a estrutura do JSON (nós, conexões, modelos, `active:false
    + alertas da equipe.
 3. Gerência recebe relatório agregado de todas as equipes + rankings + alertas.
 4. Métricas exatas (SQL/JS); texto qualitativo via IA sem inventar números.
-5. Alertas disparam por volume/nota/risco vs média de 7 dias.
+5. Alertas disparam por volume, nota, pico de risco alto e pico de sentimento negativo
+   vs média de 7 dias.
 6. Idempotente: rodar 2x no mesmo dia não duplica mensagens.
 7. Respeita limite de 2000 chars do Discord e rate-limit 429.
 8. Entregue como arquivo importável + SQL (roster pré-populado), sem tocar no
