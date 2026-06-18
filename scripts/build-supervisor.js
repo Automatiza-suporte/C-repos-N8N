@@ -9,6 +9,8 @@ const prod = JSON.parse(fs.readFileSync(PROD, 'utf8'));
 const analystText = prod.nodes.find(n => n.name === 'Felipe Junior').parameters.text;
 const rubrica = analystText.split('Dados do ticket:')[0].trim();
 if (rubrica.length < 1000) throw new Error('rubrica derivada muito curta — prompt do Analista mudou?');
+const rubricaAvaliacao = rubrica.split('A saída deve ser obrigatoriamente')[0].trim();
+if (rubricaAvaliacao.length < 800) throw new Error('rubricaAvaliacao curta demais');
 
 const MYSQL = "const mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\n";
 
@@ -113,7 +115,7 @@ const auditorText =
 `Você é um AUDITOR de qualidade do suporte da Automatiza Sistemas. Sua tarefa NÃO é reanalisar o ticket do zero, e sim AUDITAR a análise feita por outra IA (o Analista), usando EXATAMENTE a mesma rubrica que o Analista deve seguir.
 
 ================ RUBRICA DO ANALISTA (use como referência) ================
-${rubrica}
+${rubricaAvaliacao}
 ==========================================================================
 
 REGRAS DE AUDITORIA:
@@ -208,8 +210,7 @@ return $input.all().map((item, i) => {
 
 // Helper: SQL de INSERT na auditoria (DRY)
 const INSERT_AUDITORIA =
-`  const a = j._auditoria || {};
-  await new Promise((resolve, reject) => {
+`  await new Promise((resolve, reject) => {
     connection.query(
       \`INSERT INTO ticket_auditoria_ia
         (ticket_id, equipe, responsavel_ticket, analise_correta, confianca, severidade, acao,
@@ -236,6 +237,7 @@ const INSERT_AUDITORIA =
 codeNode('registrar ok', [80, -240], MYSQL +
 `for (const item of items) {
   const j = item.json;
+  const a = j._auditoria || {};
   const ORIG_NOTA = j.nota != null ? Number(j.nota) : null;
   const MODELO = 'gpt-4.1';
   const TENTATIVA = 0;
@@ -333,12 +335,8 @@ add({
   credentials: { openAiApi: { id: '2Vtd23TybQm9YpmU', name: 'OpenAI account' } }
 });
 
-// Analista IA: embeds rubrica literally (satisfies DRY check) + uses prompt_corretivo at runtime
-const analistaReprocText = rubrica +
-`\n\nVocê está REPROCESSANDO uma análise que o Supervisor considerou incorreta. Refaça a análise seguindo a rubrica acima e CORRIGINDO o problema apontado.\nMOTIVO DA CORREÇÃO (Supervisor): {{ $json._auditoria.motivo }}\n\nDados do ticket:\nassunto: {{ $json.assunto }}\nequipe: {{ $json.equipe }}\ndata_abertura: {{ $json.data_abertura }}\ndata_finalizacao: {{ $json.data_finalizacao }}\n\nTRANSCRIÇÃO DA LIGAÇÃO:\n{{ $json.transcricao_audio || "Ticket sem áudio/transcrição disponível." }}`;
-
 add({
-  parameters: { promptType: 'define', text: analistaReprocText, options: {} },
+  parameters: { promptType: 'define', text: '={{ $json.prompt_corretivo }}', options: {} },
   type: '@n8n/n8n-nodes-langchain.agent', typeVersion: 3.1, position: [320, 480],
   id: 'sup-analista-reproc', name: 'Analista IA', retryOnFail: true, onError: 'continueRegularOutput'
 });

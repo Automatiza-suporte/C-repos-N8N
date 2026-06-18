@@ -69,6 +69,7 @@ check('Auditor IA carrega a rubrica do Analista', aud && aud.parameters.text.inc
 check('Auditor IA tem meta-tarefa de auditoria', aud && /AUDITOR/.test(aud.parameters.text));
 check('Auditor IA pede JSON com falha_inexistente', aud && aud.parameters.text.includes('falha_inexistente'));
 check('Auditor IA continua em erro (não derruba o lote)', aud && aud.onError === 'continueRegularOutput');
+check('Auditor não herda schema do Analista', aud && !aud.parameters.text.includes('"nivel_insatisfacao": "baixo|medio|alto"'));
 
 // Task 6
 const da = byName['decidir ação'];
@@ -124,7 +125,8 @@ const ap = byName['aplicar reprocessamento'];
 check('montar prompt corretivo existe (Code)', !!mp && mp.type === 'n8n-nodes-base.code');
 check('OpenAI Chat Analista é gpt-4.1-mini', chatAna && JSON.stringify(chatAna.parameters.model).includes('gpt-4.1-mini'));
 check('Analista IA (reproc) é agent', ana && ana.type === '@n8n/n8n-nodes-langchain.agent');
-check('Analista IA reusa rubrica', ana && ana.parameters.text.includes('analista especialista em qualidade'));
+check('montar prompt corretivo embute a rubrica', mp && mp.parameters.jsCode.includes('analista especialista em qualidade'));
+check('Analista IA consome prompt_corretivo', ana && ana.parameters.text.includes('prompt_corretivo'));
 check('aplicar reprocessamento faz UPDATE + auditoria reprocessado', ap && ap.parameters.jsCode.includes('UPDATE ticket_analise_ia') && ap.parameters.jsCode.includes("'reprocessado'"));
 check('aplicar reprocessamento registra tentativa=1', ap && ap.parameters.jsCode.includes('tentativa_reprocessamento'));
 if (mp) {
@@ -161,6 +163,15 @@ check('todos destinos de conexão existem', (() => {
   for (const de of Object.keys(C)) for (const t of Object.keys(C[de])) for (const g of C[de][t]) for (const c of (g||[])) if (!nomes.has(c.node)) return false;
   return true;
 })());
+
+// Compila todos os nós Code (pega SyntaxError como const duplicado)
+const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+for (const n of out.nodes.filter(x => x.type === 'n8n-nodes-base.code')) {
+  let ok = true, msg = '';
+  try { new AsyncFunction('items', '$', '$input', '$json', '$items', 'require', n.parameters.jsCode); }
+  catch (e) { ok = false; msg = e.message; }
+  check('compila sem erro de sintaxe: ' + n.name + (ok ? '' : ' :: ' + msg), ok);
+}
 
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
