@@ -80,18 +80,31 @@ auditando análises de `date(data_analise) = curdate()-1`.
    O `NOT IN` garante **idempotência** (não re-audita no mesmo dia).
 3. **marcar suspeitos** — Code (heurística barata). Para CADA ticket calcula
    `suspeito` (boolean) e `motivo_heuristica` (string), e repassa o ticket adiante
-   (nenhum ticket é descartado). Regras que marcam suspeito:
-   - `nota` nula, `< 0` ou `> 10`;
-   - `nota >= 8` e `sentimento_cliente = 'negativo'`;
-   - `nota <= 4` e `sentimento_cliente = 'positivo'`;
-   - `risco_cancelamento = 'alto'` e `sentimento_cliente = 'positivo'`;
-   - `qualidade_atendimento = 'otima'` e `nota <= 5`;
-   - `qualidade_atendimento = 'ruim'` e `nota >= 8`;
-   - `sentimento_cliente` fora de {positivo, neutro, negativo};
-   - `falhas` não vazia com `qualidade_atendimento = 'otima'` e `nota >= 9`
-     (suspeita de falha inventada);
-   - `tempo_resolucao_horas < 0`.
-   Tickets sem nenhuma flag recebem `suspeito=false`, `motivo_heuristica='sem flag'`.
+   (nenhum ticket é descartado).
+
+   **Princípio (alinhado ao prompt do Analista):** a heurística NÃO usa divergência
+   nota↔sentimento como sinal de erro, porque o prompt do Analista trata sentimento
+   como **contexto** e determina que insatisfação por fatores externos ao atendente
+   (ERP, desenvolvimento, terceiros, SEFAZ, internet/infra do cliente) **não** reduz a
+   nota. Logo, *nota alta com sentimento negativo é comportamento esperado*, não
+   suspeita. A heurística só marca **violações de regra dura do próprio prompt** e
+   **contradições entre campos sob controle do atendente**. Os casos nuançados ficam
+   para o Auditor IA, que lê a transcrição e julga o mérito (e como auditamos 100%,
+   todo ticket passa por ele de qualquer forma).
+
+   Regras que marcam suspeito:
+   - **Valores inválidos:** `nota` nula, `< 0` ou `> 10`; `sentimento_cliente` ∉
+     {positivo, neutro, negativo}; `qualidade_atendimento` ∉ {otima, boa, regular,
+     ruim}; `risco_cancelamento` ∉ {baixo, medio, alto}; `demora_atendimento` ∉
+     {rapida, media, lenta}; `tempo_resolucao_horas < 0`.
+   - **Violação das regras mínimas do prompt:** `qualidade_atendimento='otima'` e
+     `nota < 8`; `sentimento_cliente='positivo'` **e** `falhas` vazio **e** `nota < 8`.
+   - **Contradição entre campos do atendente:** `qualidade_atendimento='ruim'` e
+     `nota >= 8`; `qualidade_atendimento='otima'` e `nota <= 2`.
+
+   Explicitamente **NÃO marca** como suspeito: nota alta com sentimento negativo
+   (insatisfação plausivelmente externa ao atendimento). Tickets sem nenhuma flag
+   recebem `suspeito=false`, `motivo_heuristica='sem flag'`.
 4. **Auditor IA** — LLM agent, **gpt-4.1** (mais forte que o `gpt-4.1-mini` do
    Analista; mesma credencial OpenAI), modo por item, `onError: continueRegularOutput`.
    Entrada: transcrição + resumo + falhas + nota + sentimento + risco + qualidade +
@@ -108,9 +121,18 @@ auditando análises de `date(data_analise) = curdate()-1`.
      "falha_inexistente": false
    }
    ```
-   O auditor valida: coerência da nota com a evidência; sentimento; risco de
-   cancelamento (não superestimado); qualidade vs. conversa; e **falhas inventadas**
-   (compara `falhas` apontadas com a transcrição).
+   **Rubrica do auditor:** o *system prompt* do Auditor **incorpora a mesma rubrica do
+   Analista** (sentimento é só contexto; insatisfação por fatores externos — ERP,
+   desenvolvimento, terceiros, SEFAZ, internet/infra do cliente — NÃO reduz a nota;
+   regras de nota mínima por qualidade/sentimento; análise de tempo só em horário
+   útil; tratamento de chamadas canceladas), e por cima disso recebe a meta-tarefa de
+   **auditar** a análise do Analista. Assim o auditor NÃO rebaixa uma nota alta
+   legítima só porque o cliente estava insatisfeito por algo alheio ao atendente — ele
+   só aponta erro quando a análise realmente contradiz a evidência ou as regras.
+   O auditor valida: coerência da nota com a evidência **e com a rubrica**; sentimento;
+   risco de cancelamento (não superestimado — reclamar de uma impressora não é risco
+   alto); qualidade vs. conversa; e **falhas inventadas** (compara as `falhas`
+   apontadas com a transcrição; se não ocorreram, marca `falha_inexistente=true`).
 5. **decidir ação** — Code. Faz parse robusto do JSON do auditor e define `acao`:
    - JSON inválido/ausente → `acao = 'erro'` (não altera a análise);
    - `analise_correta = true` → `acao = 'ok'`;
@@ -196,8 +218,11 @@ Mesmo padrão do projeto anterior: um validador que (a) checa a estrutura do JSO
 workflow (nós existem, conexões corretas, modelos certos, `active:false`) e (b)
 **executa os nós Code** contra fixtures:
 
-- **marcar suspeitos:** ticket nota 9 + sentimento negativo → `suspeito=true` com
-  motivo correto; ticket coerente → `suspeito=false`; nota nula → suspeito.
+- **marcar suspeitos:** ticket **nota 9 + sentimento negativo → `suspeito=false`**
+  (insatisfação externa, comportamento esperado — não pode ser falso positivo);
+  qualidade='otima' com nota 6 → `suspeito=true` (viola regra mínima do prompt);
+  qualidade='ruim' com nota 9 → `suspeito=true` (contradição); nota nula → suspeito;
+  sentimento fora do enum → suspeito; ticket coerente → `suspeito=false`.
 - **decidir ação:** auditor `analise_correta=true` → `ok`; `necessita_reprocessamento=true`
   → `reprocessar`; erro leve com `nota_corrigida` → `corrigido`; JSON inválido → `erro`;
   `confianca<60` → `reprocessar`.
