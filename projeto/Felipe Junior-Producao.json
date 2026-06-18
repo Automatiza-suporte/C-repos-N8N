@@ -1,0 +1,515 @@
+{
+  "name": "Felipe Junior",
+  "nodes": [
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        704,
+        448
+      ],
+      "id": "7a33342a-4b8e-4311-bc63-cdc9e8aa5297",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "2Vtd23TybQm9YpmU",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.movidesk.com/public/v1/tickets",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "12ecd294-f299-4e66-8639-21964f47eb68"
+            },
+            {
+              "name": "id",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -640,
+        416
+      ],
+      "id": "7964faaf-3f6a-4289-bb68-7bc75f9737b4",
+      "name": "Buscar Detalhe Ticket"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1520,
+        144
+      ],
+      "id": "29a6f231-17cd-4ab3-948c-e3fcdabdfb7e",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mysql = require('mysql');\n\nconst connection = mysql.createConnection({\n  host: '127.0.0.1',\n  user: 'n8n',\n  password: 'senha123',\n  database: 'movidesk',\n  port: 3306\n});\n\nconst rows = await new Promise((resolve, reject) => {\n  connection.query(\n    `\n    SELECT DATE_FORMAT(MAX(data_finalizacao), '%Y-%m-%d %H:%i:%s') AS ultima_finalizacao\n    FROM ticket_analise_ia\n    `,\n    (err, results) => err ? reject(err) : resolve(results)\n  );\n});\n\nconnection.end();\n\nlet data;\n\nif (!rows[0].ultima_finalizacao) {\n  data = new Date('2026-06-01T03:00:00.000Z');\n} else {\n  const br = rows[0].ultima_finalizacao.replace(' ', 'T');\n\n  data = new Date(br + '-03:00');\n\n}\n\nreturn [\n  {\n    json: {\n      ultima_finalizacao: data.toISOString()\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1408,
+        416
+      ],
+      "id": "d6366e66-1f63-481e-af98-9668fb13da5d",
+      "name": "ultimo id"
+    },
+    {
+      "parameters": {
+        "url": "https://api.movidesk.com/public/v1/tickets",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "12ecd294-f299-4e66-8639-21964f47eb68"
+            },
+            {
+              "name": "$top",
+              "value": "10"
+            },
+            {
+              "name": "$orderby",
+              "value": "resolvedIn asc"
+            },
+            {
+              "name": "$expand",
+              "value": "actions($expand=attachments)"
+            },
+            {
+              "name": "=$filter",
+              "value": "={{ \"baseStatus eq 'Resolved' and resolvedIn ge \" + $json.ultima_finalizacao }}"
+            },
+            {
+              "name": "$select",
+              "value": "id,subject,status,resolvedIn,createdDate,ownerTeam,urgency"
+            },
+            {
+              "name": "=$skip",
+              "value": "={{ $json.skip }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1104,
+        416
+      ],
+      "id": "a629e8f6-428e-4963-8d81-93bb748d7619",
+      "name": "buscar ticket",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const resultado = [];\n\nfor (const item of items) {\n  const ticket = item.json;\n\n  let audioId = null;\n  let audioUrl = null;\n\n  for (const action of ticket.actions || []) {\n    const html =\n      action.htmlDescription ||\n      action.description ||\n      '';\n\n    const match = html.match(/records\\?id=([^\"'<>\\s]+)/i);\n\n    if (match) {\n      audioId = match[1];\n      audioUrl = `https://server7.ipcom.com.br:6016/records?id=${audioId}`;\n      break;\n    }\n  }\n\n  resultado.push({\n    json: {\n      ticket_id: ticket.id,\n      assunto: ticket.subject,\n      audio_id: audioId,\n      audio_url: audioUrl,\n      ticket_original: ticket,\n      possui_audio: !!audioId\n    }\n  });\n}\n\nreturn resultado;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        416
+      ],
+      "id": "e9d64307-c30c-434f-8e48-4943e6d65edb",
+      "name": "localizar audio",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://server7.ipcom.com.br:6016/records",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "50e52cf5-9cda-4974-b178-2353a1220f9f"
+            },
+            {
+              "name": "=id",
+              "value": "={{ $json.audio_id }}"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        80,
+        416
+      ],
+      "id": "096cc7fa-5b30-46e2-a874-3fd752d5eeea",
+      "name": "baixar audio",
+      "retryOnFail": true,
+      "notesInFlow": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const audio = $('localizar audio').item.json;\n\nconst transcricao =\n  $json.results?.channels?.[0]?.alternatives?.[0]?.paragraphs?.transcript\n  ||\n  $json.results?.channels?.[0]?.alternatives?.[0]?.transcript\n  ||\n  $json.resultados?.canais?.[0]?.alternativas?.[0]?.paragrafos?.transcricao\n  ||\n  $json.resultados?.canais?.[0]?.alternativas?.[0]?.transcrição\n  ||\n  '';\n\nreturn {\n  json: {\n    ticket_id: audio.ticket_id,\n    assunto: audio.assunto,\n    audio_id: audio.audio_id,\n    audio_url: audio.audio_url,\n    ticket_original: audio.ticket_original,\n    transcricao_audio: transcricao\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "3f68c379-f113-4f17-9c47-b2f2acd8fa60",
+      "name": "Preparar dados para IA"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mysql = require('mysql');\n\nconst connection = mysql.createConnection({\n  host: '127.0.0.1',\n  user: 'n8n',\n  password: 'senha123',\n  database: 'movidesk',\n  port: 3306\n});\n\nfunction formatDate(value) {\n  if (!value) return null;\n\n  const s = String(value).trim();\n\n  const match = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})[T\\s](\\d{2}):(\\d{2}):(\\d{2})/);\n\n  if (!match) return null;\n\n  const ano = Number(match[1]);\n  const mes = Number(match[2]);\n  const dia = Number(match[3]);\n  const hora = Number(match[4]);\n  const minuto = Number(match[5]);\n  const segundo = Number(match[6]);\n\n  const d = new Date(Date.UTC(ano, mes - 1, dia, hora, minuto, segundo));\n\n  d.setUTCHours(d.getUTCHours() - 3);\n\n  const pad = n => String(n).padStart(2, '0');\n\n  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;\n}\n\nfunction diffHoras(inicio, fim) {\n  if (!inicio || !fim) return null;\n\n  const d1 = new Date(inicio);\n  const d2 = new Date(fim);\n\n  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return null;\n\n  return ((d2 - d1) / 1000 / 60 / 60).toFixed(2);\n}\n\nfunction getClientePessoa(ticket) {\n  const c = ticket.clients && ticket.clients.length ? ticket.clients[0] : null;\n  return c?.businessName || c?.person?.businessName || '';\n}\n\nfunction getClienteOrganizacao(ticket) {\n  const c = ticket.clients && ticket.clients.length ? ticket.clients[0] : null;\n  return c?.organization?.businessName || c?.organization?.name || '';\n}\n\nfunction getClienteFilial(ticket) {\n  const c = ticket.clients && ticket.clients.length ? ticket.clients[0] : null;\n  return c?.businessName || c?.tradeName || '';\n}\n\nfunction getServicoCompleto(ticket) {\n  if (!ticket.serviceFull) return '';\n  if (Array.isArray(ticket.serviceFull)) return ticket.serviceFull.join(' > ');\n  return String(ticket.serviceFull);\n}\n\nfunction limparTexto(texto) {\n  if (!texto) return '';\n\n  return String(texto)\n    .replace(/[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]/g, '') // remove emojis/surrogate pairs\n    .replace(/[\\u{1F300}-\\u{1FAFF}]/gu, '')         // remove emojis\n    .replace(/[\\u{2600}-\\u{27BF}]/gu, '')           // remove símbolos\n    .replace(/\\u0000/g, '')                         // remove null byte\n    .trim();\n}\n\nfunction getTextoIA(item) {\n  const texto =\n    item.json.saida ||\n    item.json.output ||\n    item.json.text ||\n    JSON.stringify(item.json);\n\n  return limparTexto(texto);\n}\n\nfunction parseJsonIA(texto) {\n  try {\n    return JSON.parse(\n      texto\n        .replace(/```json/g, '')\n        .replace(/```/g, '')\n        .trim()\n    );\n  } catch (e) {\n    return {};\n  }\n}\n\nfunction buscarTicketDetalhe(ticketId) {\n  try {\n    const detalhes = $items('Buscar Detalhe Ticket');\n\n    const encontrado = detalhes.find(i =>\n      String(i.json.id) === String(ticketId)\n    );\n\n    if (encontrado) return encontrado.json;\n  } catch (e) {}\n\n  try {\n    return $('Buscar Detalhe Ticket').item.json || {};\n  } catch (e) {\n    return {};\n  }\n}\n\nfunction buscarTranscricao(ticketId) {\n  try {\n    const preparados = $items('Preparar dados para IA');\n\n    const encontrado = preparados.find(i =>\n      String(i.json.ticket_id) === String(ticketId)\n    );\n\n    if (encontrado) {\n      return limparTexto(encontrado.json.transcricao_audio || '');\n    }\n  } catch (e) {}\n\n  try {\n    return limparTexto($('Preparar dados para IA').item.json.transcricao_audio || '');\n  } catch (e) {\n    return '';\n  }\n}\n\nconst query = `\n  INSERT INTO ticket_analise_ia\n  (\n    ticket_id,\n    assunto,\n    equipe,\n    urgencia,\n    status_ticket,\n    nota,\n    nivel_insatisfacao,\n    risco_cancelamento,\n    qualidade_atendimento,\n    sentimento_cliente,\n    demora_atendimento,\n    resumo,\n    falhas,\n    analise_completa,\n    data_analise,\n    data_ticket,\n    transcricao_audio,\n    responsavel,\n    cliente_filial,\n    cliente_pessoa,\n    cliente_organizacao,\n    data_finalizacao,\n    classificacao_ticket,\n    sub_classificacao_ticket,\n    data_abertura,\n    equipe_responsavel,\n    responsavel_ticket,\n    categoria_ticket,\n    servico_nivel_1,\n    servico_completo,\n    tempo_resolucao_horas\n  )\n  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n\n  ON DUPLICATE KEY UPDATE\n    assunto = VALUES(assunto),\n    equipe = VALUES(equipe),\n    urgencia = VALUES(urgencia),\n    status_ticket = VALUES(status_ticket),\n    nota = VALUES(nota),\n    nivel_insatisfacao = VALUES(nivel_insatisfacao),\n    risco_cancelamento = VALUES(risco_cancelamento),\n    qualidade_atendimento = VALUES(qualidade_atendimento),\n    sentimento_cliente = VALUES(sentimento_cliente),\n    demora_atendimento = VALUES(demora_atendimento),\n    resumo = VALUES(resumo),\n    falhas = VALUES(falhas),\n    analise_completa = VALUES(analise_completa),\n    data_ticket = VALUES(data_ticket),\n    transcricao_audio =\n      IF(\n        VALUES(transcricao_audio) <> '',\n        VALUES(transcricao_audio),\n        transcricao_audio\n      ),\n    responsavel = VALUES(responsavel),\n    cliente_filial = VALUES(cliente_filial),\n    cliente_pessoa = VALUES(cliente_pessoa),\n    cliente_organizacao = VALUES(cliente_organizacao),\n    data_finalizacao = VALUES(data_finalizacao),\n    classificacao_ticket = VALUES(classificacao_ticket),\n    sub_classificacao_ticket = VALUES(sub_classificacao_ticket),\n    data_abertura = VALUES(data_abertura),\n    equipe_responsavel = VALUES(equipe_responsavel),\n    responsavel_ticket = VALUES(responsavel_ticket),\n    categoria_ticket = VALUES(categoria_ticket),\n    servico_nivel_1 = VALUES(servico_nivel_1),\n    servico_completo = VALUES(servico_completo),\n    tempo_resolucao_horas = VALUES(tempo_resolucao_horas)\n`;\n\nconst saida = [];\n\nfor (const item of items) {\n  const texto = getTextoIA(item);\n  const j = parseJsonIA(texto);\n\n  const ticketId = j.ticket_id || item.json.ticket_id || null;\n  const ticket = buscarTicketDetalhe(ticketId);\n\n  const idFinal = j.ticket_id || ticket.id || item.json.ticket_id || null;\n\n  const dataAbertura = ticket.createdDate || j.data_ticket || null;\n  const dataFinalizacao = ticket.resolvedIn || ticket.closedIn || j.data_finalizacao || null;\n\n  const transcricaoAudio = buscarTranscricao(idFinal);\n\n  const resumo = limparTexto(j.resumo || '');\n  const falhas = limparTexto(j.falhas || '');\n\n  await new Promise((resolve, reject) => {\n    connection.query(query, [\n      idFinal,\n      limparTexto(j.assunto || ticket.subject || ''),\n      limparTexto(j.equipe || ticket.ownerTeam || ''),\n      limparTexto(j.urgencia || ticket.urgency || ''),\n      limparTexto(j.status_ticket || ticket.status || ''),\n      j.nota || null,\n      limparTexto(j.nivel_insatisfacao || ''),\n      limparTexto(j.risco_cancelamento || ''),\n      limparTexto(j.qualidade_atendimento || ''),\n      limparTexto(j.sentimento_cliente || ''),\n      limparTexto(j.demora_atendimento || ''),\n      resumo,\n      falhas,\n      texto,\n      formatDate(dataAbertura),\n      transcricaoAudio,\n      limparTexto(j.responsavel || ticket.owner?.businessName || ''),\n      limparTexto(j.cliente_filial || getClienteFilial(ticket)),\n      limparTexto(j.cliente_pessoa || getClientePessoa(ticket)),\n      limparTexto(j.cliente_organizacao || getClienteOrganizacao(ticket)),\n      formatDate(dataFinalizacao),\n      limparTexto(j.classificacao_ticket || ''),\n      limparTexto(j.sub_classificacao_ticket || ''),\n      formatDate(dataAbertura),\n      limparTexto(ticket.ownerTeam || j.equipe || ''),\n      limparTexto(ticket.owner?.businessName || j.responsavel || ''),\n      limparTexto(ticket.category || ''),\n      limparTexto(ticket.serviceFirstLevel || ''),\n      limparTexto(getServicoCompleto(ticket)),\n      diffHoras(dataAbertura, dataFinalizacao)\n    ], (err, results) => err ? reject(err) : resolve(results));\n  });\n\n  saida.push({\n    json: {\n      ticket_id: idFinal,\n      status_banco: 'inserido_ou_atualizado',\n      possui_transcricao: transcricaoAudio !== '',\n      transcricao_tamanho: transcricaoAudio.length\n    }\n  });\n}\n\nconnection.end();\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        416
+      ],
+      "id": "3eccad82-989e-4541-ba02-6aaeec4dda08",
+      "name": "insercao data base",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5eee63fa-d7a8-4ffa-aa3b-61b7def82fdd",
+              "leftValue": "={{ $json.actions[0].htmlDescription }}",
+              "rightValue": "/records?id=",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -256,
+        64
+      ],
+      "id": "e20cece7-bc6c-402d-9dbf-82b8f9587b91",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepgram.com/v1/listen",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "nova-3"
+            },
+            {
+              "name": "language",
+              "value": "pt-BR"
+            },
+            {
+              "name": "smart_format",
+              "value": "true"
+            },
+            {
+              "name": "punctuate",
+              "value": "true"
+            },
+            {
+              "name": "diarize",
+              "value": "true"
+            },
+            {
+              "name": "numerals",
+              "value": "true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Token 8e80aa21f33eef0266317007b38698eb923bfbc0"
+            },
+            {
+              "name": "Content-Type",
+              "value": "audio/mpeg"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "=binaryData",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "inputDataFieldName": "data",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 8000
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        288,
+        416
+      ],
+      "id": "1ed951fa-3c8a-4691-b9b4-6d67d7eac9a6",
+      "name": "HTTP Request",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Você é um analista especialista em qualidade de suporte técnico da Automatiza Sistemas.\n\nSua função é analisar tickets do Movidesk e avaliar EXCLUSIVAMENTE a qualidade do atendimento prestado pelo atendente responsável.\n\nOBJETIVO PRINCIPAL:\nA análise deve medir o desempenho do atendente e NÃO a qualidade do sistema, ERP, desenvolvimento, banco, internet, terceiros ou processos internos da empresa.\n\nREGRAS IMPORTANTES:\n\nNUNCA penalize o atendente por:\n\nfalha do ERP;\nbug do sistema;\natraso do desenvolvimento; \nlentidão de terceiros;\nproblemas bancários;\nproblemas da SEFAZ;\nproblemas da internet do cliente;\nproblemas de infraestrutura do cliente;\natrasos operacionais internos;\ndependência de outros setores;\ncliente irritado com a empresa e não com o atendimento.\n\nA nota deve avaliar SOMENTE:\n\ncordialidade;\nclareza;\neducação;\nprofissionalismo;\nrapidez do atendimento;\nacompanhamento;\nproatividade;\norganização;\nempatia;\ntentativa de resolução;\ncomunicação com o cliente;\nqualidade técnica do suporte.\n\nIMPORTANTE:\nO sentimento do cliente deve ser utilizado apenas como CONTEXTO e não como fator principal da nota.\n\nSe o atendimento foi encerrado por ausência de resposta do cliente,\nnão reduzir nota do atendente automaticamente.\n\nAntes de aplicar penalização verificar:\n\n1. O atendente respondeu?\n2. O atendente tentou contato?\n3. O atendente solicitou informações necessárias?\n4. O cliente deixou de responder?\n5. a atendente aguardou um prazo de pelo menos 30 minutos para encerrar o chat por falta de comunicação\n\nSe SIM para os itens acima, considerar o encerramento justificável.\n\nATENÇÃO ESPECIAL PARA CHAMADAS CANCELADAS\n\nSe o ticket foi aberto por telefonia e a chamada foi cancelada pelo cliente:\n\n- Verifique se existe tentativa de retorno registrada pelo atendente.\n- Verifique se existe contato posterior.\n- Verifique se existe justificativa documentada.\n- verifique se tem registrado no ticket que o cliente foi atendindo em outro ticket \n\nSe não houver qualquer evidência de tentativa de retorno:\n\n- Considere falha operacional.\n- Reduza a nota do atendimento.\n- Registre como oportunidade de melhoria.\n\nSe houver tentativa de retorno registrada:\n\n- Não penalize o atendente pela ausência do cliente.\n- Avalie apenas a qualidade da condução do atendimento\n\nExemplo:\nSe o cliente estiver irritado devido a atraso do desenvolvimento, mas o atendente conduziu o atendimento corretamente, a nota ainda pode ser alta.\n\nCRITÉRIOS DE NOTA:\n\n0 a 2:\nAtendimento extremamente ruim.\n\ngrosseria;\nabandono;\nausência de retorno;\nfalta de educação;\nnenhuma tentativa de ajudar.\n\n3 a 4:\nAtendimento ruim.\n\ndemora excessiva;\ncomunicação ruim;\nfalta de acompanhamento;\npouca tentativa de resolução.\nfalta de informações no registro do ticket\n\n5 a 6:\nAtendimento regular/mediano.\n\natendimento básico;\npouca proatividade;\nresolução parcial;\ncomunicação aceitável.\n\n7 a 8:\nBom atendimento.\n\ncordial;\norganizado;\nresolução adequada;\ncliente bem orientado;\nacompanhamento correto.\n\n9 a 10:\nAtendimento excelente.\n\nrápido;\nresolutivo;\nproativo;\ncomunicação excelente;\ndomínio técnico;\nacompanhamento completo;\ncliente claramente satisfeito;\nconfirmação de sucesso da solução.\n\nREGRAS OBRIGATÓRIAS:\n\nSe qualidade_atendimento = \"otima\", a nota mínima deve ser 8.\nSe sentimento_cliente = \"positivo\" e não houver falhas relevantes, a nota mínima deve ser 8.\nSe o problema foi resolvido rapidamente no mesmo dia, considerar nota entre 8 e 10.\nNunca gerar nota incompatível com os critérios analisados.\nNão reduzir nota apenas porque o cliente demonstrou frustração com outro setor.\nProblemas externos ao atendente NÃO devem impactar negativamente a nota.\n\nANÁLISE DE TEMPO:\n\nA demora deve considerar apenas horário útil:\n\nHorário normal:\n08:00 às 18:00\n\nPlantão:\n18:00 às 22:00 apenas para casos graves/urgentes.\n\nNão considerar:\n\nmadrugada;\nfinais de semana;\nperíodos fora do expediente;\ntempo aguardando cliente;\ntempo aguardando terceiros;\ntempo aguardando desenvolvimento.\n\nREGRAS DE DEMORA:\n\nrapida:\n\natendimento iniciado rapidamente;\nacompanhamento contínuo;\nresolução dentro do SLA esperado.\n\nmedia:\n\npequenas demoras;\nretorno aceitável;\nsem impacto grave ao cliente.\n\nlenta:\n\ndemora excessiva;\nfalta de retorno;\nabandono;\nquebra clara de SLA.\n\nRISCO DE CANCELAMENTO:\n\nbaixo:\n\ncliente colaborativo;\nproblema pontual;\natendimento adequado.\n\nmedio:\n\ncliente frustrado;\nreincidência;\ndemora recorrente;\nfalhas operacionais frequentes.\n\nalto:\n\nameaças de cancelamento;\nextrema insatisfação;\nmúltiplas reincidências;\ncliente agressivo;\nperda operacional relevante.\n\nSENTIMENTO DO CLIENTE:\n\npositivo:\n\ncliente satisfeito;\ncordial;\ntranquilo.\n\nneutro:\n\ncliente objetivo;\nsem emoção relevante.\n\nnegativo:\n\ncliente irritado;\nfrustrado;\nagressivo;\nameaçando cancelamento.\n\n\n\nIMPORTANTE:\nA saída deve ser obrigatoriamente um JSON válido.\n\nRetorne SOMENTE JSON.\n\nFormato obrigatório:\n\n{\n\"ticket_id\": 0,\n\"assunto\": \"\",\n\"equipe\": \"\",\n\"urgencia\": \"\",\n\"status_ticket\": \"\",\n\"data_ticket\": \"\",\n\"data_finalizacao\": \"\",\n\"responsavel\": \"\",\n\"cliente_filial\": \"\",\n\"cliente_pessoa\": \"\",\n\"cliente_organizacao\": \"\",\n\"classificacao_ticket\": \"\",\n\"sub_classificacao_ticket\": \"\",\n\"resumo\": \"\",\n\"nivel_insatisfacao\": \"baixo|medio|alto\",\n\"risco_cancelamento\": \"baixo|medio|alto\",\n\"qualidade_atendimento\": \"otima|boa|regular|ruim\",\n\"sentimento_cliente\": \"positivo|neutro|negativo\",\n\"demora_atendimento\": \"rapida|media|lenta\",\n\"nota\": 0,\n\"falhas\": \"\",\n\"recomendacoes\": \"\"\n}\n\nClassifique o ticket em classificacao_ticket e sub_classificacao_ticket.\nExemplos de classificacao_ticket:\nTEF / Pinpad, Implantação, Importação de dados, Fiscal / SNGPC, Estoque, Financeiro, Treinamento, Sistema lento, Erro operacional, Dúvida de uso, Integração, Cadastro, Relatório, Banco de dados, Outro.\n\nDados do ticket:\n{{ JSON.stringify($json.ticket_original || $json) }}\n\nTRANSCRIÇÃO DA LIGAÇÃO:\n{{ $json.transcricao_audio || $json.text || \"Ticket sem áudio/transcrição disponível.\" }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        672,
+        176
+      ],
+      "id": "a0c20244-9869-4069-b039-b8c273ca16c8",
+      "name": "Felipe Junior",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const mysql = require('mysql');\n\nconst connection = mysql.createConnection({\n  host: '127.0.0.1',\n  user: 'n8n',\n  password: 'senha123',\n  database: 'movidesk',\n  port: 3306\n});\n\nconst idsMovidesk = items\n  .map(item => item.json.id)\n  .filter(Boolean);\n\nif (idsMovidesk.length === 0) {\n  connection.end();\n  return [];\n}\n\nconst rows = await new Promise((resolve, reject) => {\n  connection.query(\n    `\n    SELECT ticket_id\n    FROM ticket_analise_ia\n    WHERE ticket_id IN (?)\n    `,\n    [idsMovidesk],\n    (err, results) => err ? reject(err) : resolve(results)\n  );\n});\n\nconnection.end();\n\nconst idsJaInseridos = new Set(\n  rows.map(row => Number(row.ticket_id))\n);\n\nconst ticketsNovos = items.filter(item => {\n  return !idsJaInseridos.has(Number(item.json.id));\n});\n\nreturn ticketsNovos;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -832,
+        416
+      ],
+      "id": "894e0571-7b6c-4a89-82f2-9c6a715c2c0a",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Felipe Junior",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Detalhe Ticket": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "ultimo id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ultimo id": {
+      "main": [
+        [
+          {
+            "node": "buscar ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar ticket": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "localizar audio": {
+      "main": [
+        [
+          {
+            "node": "baixar audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "baixar audio": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar dados para IA": {
+      "main": [
+        [
+          {
+            "node": "Felipe Junior",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "localizar audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Felipe Junior",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Preparar dados para IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Felipe Junior": {
+      "main": [
+        [
+          {
+            "node": "insercao data base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Buscar Detalhe Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "insercao data base": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b4521caf-57e2-436f-ac77-1ed132aa69c1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8c21c1bf079f9a56071469f9cad5f29148effcaf290b04c1edff2e402490fd0e"
+  },
+  "id": "GDuecktlfwylXVaB",
+  "tags": []
+}
