@@ -118,12 +118,24 @@ for (let i = 0; i < entrada.length; i++) {
   const item = entrada[i];
   const j = item.json;
 
-  let srcIndex = i;
-  const pi = item.pairedItem;
-  if (typeof pi === 'number') srcIndex = pi;
-  else if (pi && typeof pi.item === 'number') srcIndex = pi.item;
+  // Resolve a fonte (item de "separar audio") correspondente a esta transcrição.
+  // 1) vínculo nativo do n8n; 2) pairedItem (number/objeto/array); 3) posicional.
+  let base = null;
 
-  const base = ((fontes[srcIndex] || fontes[i] || {}).json) || {};
+  try {
+    const matched = $('separar audio').itemMatching(i);
+    if (matched && matched.json) base = matched.json;
+  } catch (e) {}
+
+  if (!base) {
+    let srcIndex = i;
+    const pi = item.pairedItem;
+    if (typeof pi === 'number') srcIndex = pi;
+    else if (Array.isArray(pi) && pi.length && pi[0] && typeof pi[0].item === 'number') srcIndex = pi[0].item;
+    else if (pi && typeof pi.item === 'number') srcIndex = pi.item;
+    base = ((fontes[srcIndex] || fontes[i] || {}).json) || {};
+  }
+
   const ticketId = base.ticket_id;
   if (ticketId == null) continue;
 

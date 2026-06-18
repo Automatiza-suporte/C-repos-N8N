@@ -106,5 +106,9 @@ const cond = ifNode && ifNode.parameters.conditions.conditions[0];
 check('If lê possui_audio', cond && String(cond.leftValue).includes('possui_audio'));
 check('If usa operador boolean', cond && cond.operator.type === 'boolean');
 
+// Pareamento robusto em agrupar transcricoes
+check('agrupar transcricoes usa itemMatching', agr && agr.parameters.jsCode.includes('itemMatching'));
+check('agrupar transcricoes trata pairedItem em array (Array.isArray(pi))', agr && agr.parameters.jsCode.includes('Array.isArray(pi)'));
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
