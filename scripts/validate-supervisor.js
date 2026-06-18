@@ -23,8 +23,9 @@ check('nó Start (scheduleTrigger) existe', byName['Start'] && byName['Start'].t
 const ba = byName['buscar análises'];
 check('buscar análises existe (Code)', !!ba && ba.type === 'n8n-nodes-base.code');
 check('buscar análises filtra dia anterior', ba && ba.parameters.jsCode.includes('CURDATE() - INTERVAL 1 DAY'));
-check('buscar análises filtra 9 equipes (TRIM IN)', ba && ba.parameters.jsCode.includes('TRIM(equipe) IN') && ba.parameters.jsCode.includes('Academia Automatiza'));
+check('buscar análises filtra 9 equipes (LOWER TRIM IN)', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe)) IN') && ba.parameters.jsCode.includes('Academia Automatiza'));
 check('buscar análises idempotente (NOT IN auditoria)', ba && ba.parameters.jsCode.includes('NOT IN') && ba.parameters.jsCode.includes('ticket_auditoria_ia'));
+check('buscar análises filtra case-insensitive', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe))') && ba.parameters.jsCode.includes('toLowerCase'));
 
 // Task 4 — estrutura
 const ms = byName['marcar suspeitos'];
@@ -102,6 +103,11 @@ if (da) {
 
   r = run('{"analise_correta":true}');
   check('decidir: preserva campos originais', r[0].json.ticket_id === 1 && r[0].json.nota === 9);
+
+  r = run('{"analise_correta":false,"necessita_reprocessamento":true,"severidade":"gravissimo","confianca":150}');
+  check('decidir: confianca clampada em 100', r[0].json._auditoria.confianca === 100);
+  check('decidir: severidade invalida vira null', r[0].json._auditoria.severidade === null);
+  check('decidir: necessita_reprocessamento continua reprocessar', r[0].json._auditoria.acao === 'reprocessar');
 }
 
 // Task 7
@@ -109,6 +115,7 @@ const sw = byName['Switch'];
 check('Switch existe', !!sw && sw.type === 'n8n-nodes-base.switch');
 check('Switch roteia por _auditoria.acao', sw && JSON.stringify(sw.parameters).includes('_auditoria') && JSON.stringify(sw.parameters).includes('acao'));
 check('Switch cobre 4 ações', sw && ['ok','corrigido','reprocessar','erro'].every(a => JSON.stringify(sw.parameters).includes(a)));
+check('Switch tem fallbackOutput', sw && JSON.stringify(sw.parameters).includes('fallbackOutput'));
 const rok = byName['registrar ok'];
 const cor = byName['corrigir'];
 const rerr = byName['registrar erro'];
@@ -129,6 +136,7 @@ check('montar prompt corretivo embute a rubrica', mp && mp.parameters.jsCode.inc
 check('Analista IA consome prompt_corretivo', ana && ana.parameters.text.includes('prompt_corretivo'));
 check('aplicar reprocessamento faz UPDATE + auditoria reprocessado', ap && ap.parameters.jsCode.includes('UPDATE ticket_analise_ia') && ap.parameters.jsCode.includes("'reprocessado'"));
 check('aplicar reprocessamento registra tentativa=1', ap && ap.parameters.jsCode.includes('tentativa_reprocessamento'));
+check('aplicar reprocessamento usa tri-estado analise_correta', ap && ap.parameters.jsCode.includes("analise_correta === true ? 'S' : (a.analise_correta === false ? 'N' : null)"));
 if (mp) {
   const r = runCode(mp.parameters.jsCode, ['items'], [[{ json: { ticket_id: 5, transcricao_audio: 'cliente elogiou o atendimento', _auditoria: { motivo: 'nota subestimada' }, assunto: 'TEF' } }]]);
   check('exec montar prompt: inclui motivo do supervisor', r[0].json.prompt_corretivo.includes('nota subestimada'));
@@ -154,6 +162,7 @@ check('Switch[0] -> registrar ok', liga('Switch', 'registrar ok', 0));
 check('Switch[1] -> corrigir', liga('Switch', 'corrigir', 1));
 check('Switch[2] -> montar prompt corretivo', liga('Switch', 'montar prompt corretivo', 2));
 check('Switch[3] -> registrar erro', liga('Switch', 'registrar erro', 3));
+check('Switch[4] -> registrar erro (fallback)', liga('Switch', 'registrar erro', 4));
 check('montar prompt corretivo -> Analista IA', liga('montar prompt corretivo', 'Analista IA'));
 check('Analista IA -> aplicar reprocessamento', liga('Analista IA', 'aplicar reprocessamento'));
 check('OpenAI Chat Auditor -> Auditor IA (ai)', ligaAI('OpenAI Chat Auditor', 'Auditor IA'));

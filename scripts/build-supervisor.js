@@ -48,11 +48,11 @@ const rows = await new Promise((resolve, reject) => {
   connection.query(
     \`SELECT * FROM ticket_analise_ia
      WHERE DATE(data_analise) = CURDATE() - INTERVAL 1 DAY
-       AND TRIM(equipe) IN (?)
+       AND LOWER(TRIM(equipe)) IN (?)
        AND ticket_id NOT IN (
          SELECT ticket_id FROM ticket_auditoria_ia WHERE DATE(data_auditoria) = CURDATE()
        )\`,
-    [equipes],
+    [equipes.map(e => e.toLowerCase())],
     (err, results) => err ? reject(err) : resolve(results)
   );
 });
@@ -186,8 +186,8 @@ return $input.all().map((item, i) => {
     motivo = 'JSON do auditor invalido';
   } else {
     analise_correta = a.analise_correta === true;
-    confianca = Number.isFinite(Number(a.confianca)) ? Number(a.confianca) : null;
-    severidade = (a.severidade || '').toString().toLowerCase() || null;
+    confianca = Number.isFinite(Number(a.confianca)) ? Math.max(0, Math.min(100, Math.round(Number(a.confianca)))) : null;
+    const sevRaw = (a.severidade || '').toString().toLowerCase().trim(); severidade = (sevRaw === 'leve' || sevRaw === 'grave') ? sevRaw : null;
     necessita = a.necessita_reprocessamento === true;
     motivo = (a.motivo || '').toString();
     nota_corrigida = (a.nota_corrigida === null || a.nota_corrigida === undefined) ? null : Number(a.nota_corrigida);
@@ -291,7 +291,7 @@ add({
       { conditions: { options: { caseSensitive: true, typeValidation: 'strict', version: 2 }, conditions: [{ leftValue: '={{ $json._auditoria.acao }}', rightValue: 'reprocessar', operator: { type: 'string', operation: 'equals' } }], combinator: 'and' }, outputKey: 'reprocessar' },
       { conditions: { options: { caseSensitive: true, typeValidation: 'strict', version: 2 }, conditions: [{ leftValue: '={{ $json._auditoria.acao }}', rightValue: 'erro', operator: { type: 'string', operation: 'equals' } }], combinator: 'and' }, outputKey: 'erro' }
     ] },
-    options: {}
+    options: { fallbackOutput: 'extra' }
   },
   type: 'n8n-nodes-base.switch', typeVersion: 3, position: [-100, 0],
   id: 'sup-switch', name: 'Switch'
@@ -399,7 +399,7 @@ for (let k = 0; k < entrada.length; k++) {
          modelo_auditor, tentativa_reprocessamento, data_analise_original, data_auditoria)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())\`,
       [ jx.ticket_id, jx.equipe, jx.responsavel_ticket || jx.responsavel || null,
-        a.analise_correta === true ? 'S' : 'N', a.confianca, a.severidade, a.acao,
+        a.analise_correta === true ? 'S' : (a.analise_correta === false ? 'N' : null), a.confianca, a.severidade, a.acao,
         a.necessita_reprocessamento ? 'S' : 'N', a.falha_inexistente ? 'S' : 'N',
         a.motivo || '', jx.motivo_heuristica || '',
         ORIG_NOTA2, a.nota_corrigida, jx.classificacao_ticket || null, a.classificacao_corrigida,
@@ -421,6 +421,7 @@ connect('Switch', 'registrar ok', { outIndex: 0 });
 connect('Switch', 'corrigir', { outIndex: 1 });
 connect('Switch', 'montar prompt corretivo', { outIndex: 2 });
 connect('Switch', 'registrar erro', { outIndex: 3 });
+connect('Switch', 'registrar erro', { outIndex: 4 });
 connect('montar prompt corretivo', 'Analista IA');
 connect('Analista IA', 'aplicar reprocessamento');
 connect('OpenAI Chat Auditor', 'Auditor IA', { type: 'ai_languageModel' });
