@@ -37,6 +37,19 @@
       ],
       "id": "reinc-carregar-dados",
       "name": "carregar dados"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction norm(s){ return String(s == null ? '' : s).trim().toLowerCase().replace(/\\s+/g, ' '); }\nfunction num(x){ const n = Number(x); return Number.isFinite(n) ? n : null; }\nfunction chunk2000(texto){\n  const s = String(texto == null ? '' : texto);\n  if (s.length <= 2000) return [s];\n  const partes = []; let resto = s;\n  while (resto.length > 2000) {\n    let corte = resto.lastIndexOf('\\n', 2000);\n    if (corte < 1000) corte = 2000;\n    partes.push(resto.slice(0, corte));\n    resto = resto.slice(corte);\n  }\n  if (resto.length) partes.push(resto);\n  return partes;\n}\nfunction selecionarCandidatos(tickets, teamWeek){\n  const por = {};\n  for (const t of (tickets || [])) {\n    const k = norm(t.responsavel_ticket); if (!k) continue;\n    const falha = String(t.falhas == null ? '' : t.falhas).trim(); if (!falha) continue;\n    const dentro7d = (t.dentro7d === 1 || t.dentro7d === true || t.dentro7d === '1');\n    if (!por[k]) por[k] = { nome_normalizado: k, nome_exibicao: String(t.responsavel_ticket).trim(), tickets: [] };\n    por[k].tickets.push({ ticket_id: t.ticket_id, falhas: falha, dentro7d, equipe: String(t.equipe == null ? '' : t.equipe).trim() });\n  }\n  const out = [];\n  for (const k of Object.keys(por)) {\n    const c = por[k];\n    if (teamWeek) {\n      if (c.tickets.length >= 1) out.push(c);\n    } else {\n      const t7 = c.tickets.filter(x => x.dentro7d);\n      if (t7.length >= 2) out.push({ nome_normalizado: c.nome_normalizado, nome_exibicao: c.nome_exibicao, tickets: t7 });\n    }\n  }\n  return out;\n}\n// ---fim helpers---\nconst dados = $('carregar dados').first().json;\nconst cands = selecionarCandidatos(dados.tickets || [], !!dados.rodarEquipe);\nreturn cands.map(c => ({ json: c }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1000,
+        0
+      ],
+      "id": "reinc-pr-gate-analista",
+      "name": "pré-gate analista"
     }
   ],
   "connections": {
@@ -45,6 +58,17 @@
         [
           {
             "node": "carregar dados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "carregar dados": {
+      "main": [
+        [
+          {
+            "node": "pré-gate analista",
             "type": "main",
             "index": 0
           }

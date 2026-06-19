@@ -50,5 +50,27 @@ if (cd) {
   check('rodarEquipe: semana par roda, ímpar não', w2.roda === true && w3.roda === false);
 }
 
+// Task 3 — pré-gate analista
+const pg = byName['pré-gate analista'];
+check('pré-gate analista existe', !!pg && pg.type === 'n8n-nodes-base.code');
+if (pg) {
+  const helpers = pg.parameters.jsCode.split('// ---fim helpers---')[0];
+  const sel = new Function(helpers + '\n;return selecionarCandidatos(arguments[0], arguments[1]);');
+  const mk = (id, nome, eq, dentro7d) => ({ ticket_id: id, responsavel_ticket: nome, equipe: eq, falhas: 'falha ' + id, dentro7d });
+  // semana normal: Ana 2 em 7d (entra); Bob 1 em 7d (não); Cau 3 mas só 1 em 7d (não)
+  const tk = [ mk(1,'Ana','Fiscal',1), mk(2,'Ana','Fiscal',1), mk(3,'Bob','Fiscal',1),
+               mk(4,'Cau','Fiscal',1), mk(5,'Cau','Fiscal',0), mk(6,'Cau','Fiscal',0) ];
+  const normal = sel(tk, false);
+  check('pré-gate normal: só Ana (≥2 em 7d)', normal.length === 1 && normal[0].nome_normalizado === 'ana');
+  check('pré-gate normal: Ana carrega só tickets 7d', normal[0].tickets.length === 2);
+  // semana de equipe: todos com ≥1 falha em 14d entram, com tickets de 14d
+  const equipe = sel(tk, true);
+  const nomes = equipe.map(c => c.nome_normalizado).sort();
+  check('pré-gate equipe: Ana+Bob+Cau (≥1 em 14d)', nomes.join(',') === 'ana,bob,cau');
+  const cau = equipe.find(c => c.nome_normalizado === 'cau');
+  check('pré-gate equipe: Cau carrega 3 tickets (14d)', cau.tickets.length === 3);
+  check('pré-gate: ticket carrega equipe e dentro7d', typeof cau.tickets[0].equipe === 'string' && 'dentro7d' in cau.tickets[0]);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

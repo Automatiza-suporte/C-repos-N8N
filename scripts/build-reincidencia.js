@@ -94,7 +94,36 @@ connection.end();
 const rodarEquipe = rodarEquipeFor(new Date());
 return [{ json: { tickets, mapa, rodarEquipe } }];`);
 
+// pré-gate analista — seleciona candidatos p/ classificação (controle de custo)
+codeNode('pré-gate analista', [-1000, 0], HELPERS +
+`function selecionarCandidatos(tickets, teamWeek){
+  const por = {};
+  for (const t of (tickets || [])) {
+    const k = norm(t.responsavel_ticket); if (!k) continue;
+    const falha = String(t.falhas == null ? '' : t.falhas).trim(); if (!falha) continue;
+    const dentro7d = (t.dentro7d === 1 || t.dentro7d === true || t.dentro7d === '1');
+    if (!por[k]) por[k] = { nome_normalizado: k, nome_exibicao: String(t.responsavel_ticket).trim(), tickets: [] };
+    por[k].tickets.push({ ticket_id: t.ticket_id, falhas: falha, dentro7d, equipe: String(t.equipe == null ? '' : t.equipe).trim() });
+  }
+  const out = [];
+  for (const k of Object.keys(por)) {
+    const c = por[k];
+    if (teamWeek) {
+      if (c.tickets.length >= 1) out.push(c);
+    } else {
+      const t7 = c.tickets.filter(x => x.dentro7d);
+      if (t7.length >= 2) out.push({ nome_normalizado: c.nome_normalizado, nome_exibicao: c.nome_exibicao, tickets: t7 });
+    }
+  }
+  return out;
+}
+// ---fim helpers---
+const dados = $('carregar dados').first().json;
+const cands = selecionarCandidatos(dados.tickets || [], !!dados.rodarEquipe);
+return cands.map(c => ({ json: c }));`);
+
 connect('Start', 'carregar dados');
+connect('carregar dados', 'pré-gate analista');
 
 const wf = {
   name: 'Supervisor IA - Reincidencia',
