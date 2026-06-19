@@ -43,7 +43,9 @@ if (aa) {
     { responsavel_ticket: 'João Silva', equipe: 'Fiscal', nota: 9, sentimento_cliente: 'positivo', risco_cancelamento: 'baixo', qualidade_atendimento: 'otima', tempo_resolucao_horas: '2.0', falhas: '' },
     { responsavel_ticket: 'joão silva ', equipe: 'Fiscal', nota: 8, sentimento_cliente: 'neutro', risco_cancelamento: 'baixo', qualidade_atendimento: 'boa', tempo_resolucao_horas: '4.0', falhas: 'demora no retorno' },
     { responsavel_ticket: 'João Silva', equipe: 'Fiscal', nota: 7, sentimento_cliente: 'negativo', risco_cancelamento: 'alto', qualidade_atendimento: 'boa', tempo_resolucao_horas: '6.0', falhas: '' }
-  ], hist: [], mapa: [] };
+  ], hist: [], mapa: [
+    { nome_normalizado: 'joão silva', papel: 'analista', equipe: 'Fiscal', webhook_url: 'http://w/joao', ativo: 'S' }
+  ] };
   const $mock = () => ({ first: () => ({ json: dados }), all: () => [{ json: dados }] });
   const r = runCode(aa.parameters.jsCode, ['$'], [$mock]);
   check('agg: 1 analista (normaliza nome)', r.length === 1);
@@ -53,6 +55,25 @@ if (aa) {
   check('agg: risco_alto=1', r[0].json.risco_alto === 1);
   check('agg: equipes inclui Fiscal', r[0].json.equipes.includes('Fiscal'));
   check('agg: coleta falhas não vazias', r[0].json.falhas.length === 1);
+}
+
+// Fix B: norm colapsa espaços internos (testa via preparar envio que contém HELPERS)
+const peForNorm = byName['preparar envio'];
+if (peForNorm) {
+  const helperOnly = peForNorm.parameters.jsCode.split('// ---fim helpers---')[0];
+  const normTest = new Function(helperOnly + '\n;return norm(arguments[0]);');
+  check('norm: colapsa espaços internos', normTest('cleuber pereira de almeida    c') === 'cleuber pereira de almeida c');
+  check('norm: espaço duplo vira simples', normTest('wesley  veloso') === 'wesley veloso');
+}
+
+// Fix C: agregar analistas descarta analista sem destino
+if (aa) {
+  const dadosSemDestino = { analises: [
+    { responsavel_ticket: 'sem webhook', equipe: 'Fiscal', nota: 9, sentimento_cliente: 'positivo', risco_cancelamento: 'baixo', qualidade_atendimento: 'otima', tempo_resolucao_horas: '2.0', falhas: '' }
+  ], hist: [], mapa: [] }; // mapa vazio => sem destino
+  const $mockSem = () => ({ first: () => ({ json: dadosSemDestino }), all: () => [{ json: dadosSemDestino }] });
+  const rSem = runCode(aa.parameters.jsCode, ['$'], [$mockSem]);
+  check('agg: analista sem destino é descartado', rSem.length === 0);
 }
 
 // Task 5
@@ -178,6 +199,7 @@ check('preparar envio consulta discord_envios', pe && pe.parameters.jsCode.inclu
 check('preparar envio trunca 2000 (chunk2000)', pe && pe.parameters.jsCode.includes('chunk2000'));
 check('POST Discord é httpRequest p/ webhook_url', post && post.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(post.parameters).includes('webhook_url'));
 check('POST Discord continua em erro + retry', post && post.onError === 'continueRegularOutput' && post.retryOnFail === true);
+check('POST Discord fullResponse habilitado', post && JSON.stringify(post.parameters.options).includes('fullResponse'));
 check('registrar envio INSERT IGNORE', re && re.parameters.jsCode.includes('INSERT IGNORE') && re.parameters.jsCode.includes('discord_envios'));
 // fixture do chunk (função pura dentro do nó): extrai e testa chunk2000 via Function
 if (pe) {
@@ -185,6 +207,21 @@ if (pe) {
   const chunkTest = new Function(helperOnly + '\n;return chunk2000(arguments[0]);');
   check('chunk2000: <=2000 → 1 parte', chunkTest('a'.repeat(1500)).length === 1);
   check('chunk2000: >2000 → >=2 partes', chunkTest('a'.repeat(4500)).length >= 2);
+}
+// Fix A: testa decidirRegistros via split do marcador
+if (re) {
+  const regHelpers = re.parameters.jsCode.split('// ---fim helpers---')[0];
+  const decidir = new Function(regHelpers + '\n;return decidirRegistros(arguments[0], arguments[1]);');
+  const fontes = [
+    { json: { tipo: 'gerencial', destinatario: 'felipe' } },
+    { json: { tipo: 'gerencial', destinatario: 'felipe' } },
+    { json: { tipo: 'feedback', destinatario: 'ana' } }
+  ];
+  let r = decidir([{ json: { statusCode: 500 } }, { json: { statusCode: 204 } }, { json: { statusCode: 204 } }], fontes);
+  check('registrar: grupo com parte falha NÃO registra', !r.some(x => x.destinatario === 'felipe'));
+  check('registrar: grupo todo ok registra', r.some(x => x.destinatario === 'ana'));
+  r = decidir([{ json: { statusCode: 204 } }, { json: { statusCode: 204 } }, { json: { statusCode: 204 } }], fontes);
+  check('registrar: felipe (2 partes ok) registra 1x', r.filter(x => x.destinatario === 'felipe').length === 1);
 }
 
 // Task 11 — conexões

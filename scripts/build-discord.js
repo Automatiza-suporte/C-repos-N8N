@@ -6,7 +6,7 @@ const MYSQL = "const mysql = require('mysql');\nconst connection = mysql.createC
 
 // Helpers compartilhados (injetados nos nós Code)
 const HELPERS = `
-function norm(s){ return String(s == null ? '' : s).trim().toLowerCase(); }
+function norm(s){ return String(s == null ? '' : s).trim().toLowerCase().replace(/\\s+/g, ' '); }
 function num(x){ const n = Number(x); return Number.isFinite(n) ? n : null; }
 function chunk2000(texto){
   const s = String(texto == null ? '' : texto);
@@ -98,8 +98,9 @@ connection.end();
 return [{ json: { analises, hist, mapa } }];`);
 
 // Task 4: agregar analistas
-codeNode('agregar analistas', [-1000, -300], HELPERS +
+codeNode('agregar analistas', [-1000, -300], HELPERS + ROUTING +
 `const dados = $('carregar dados').first().json;
+const mapa = dados.mapa;
 const grupos = {};
 
 for (const t of dados.analises) {
@@ -124,7 +125,12 @@ for (const t of dados.analises) {
   if (f && g.falhas.length < 5) g.falhas.push(f);
 }
 
-return Object.values(grupos).map(g => ({ json: {
+return Object.values(grupos).filter(g => {
+  // descarta analista sem nenhum destino (evita chamada desnecessária de IA)
+  if (webhookPessoa(g.nome_normalizado)) return true;
+  for (const eq of g.equipes) { if (supervisoresEquipe(eq).length > 0) return true; }
+  return false;
+}).map(g => ({ json: {
   tipo: 'feedback',
   nome_normalizado: g.nome_normalizado, nome_exibicao: g.nome_exibicao,
   equipes: g.equipes, qtd: g.qtd,
@@ -408,33 +414,36 @@ add({
     method: 'POST', url: '={{ $json.webhook_url }}',
     sendBody: true, specifyBody: 'json',
     jsonBody: '={{ JSON.stringify({ content: $json.content }) }}',
-    options: { batching: { batch: { batchSize: 1, batchInterval: 1200 } } }
+    options: { batching: { batch: { batchSize: 1, batchInterval: 1200 } }, response: { response: { fullResponse: true } } }
   },
   type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-160, 200],
   id: 'disc-post', name: 'POST Discord', retryOnFail: true, waitBetweenTries: 3000, onError: 'continueRegularOutput'
 });
 
-codeNode('registrar envio', [60, 200], MYSQL +
-`const fontes = $('preparar envio').all();
-const saidas = $input.all();
-const chave = new Set();
-for (let i = 0; i < saidas.length; i++) {
-  const resp = saidas[i].json || {};
-  if (resp.error) continue; // POST falhou -> não registra (permite reenvio)
-  let src = null;
-  try { const m = $('preparar envio').itemMatching(i); if (m && m.json) src = m.json; } catch (e) {}
-  if (!src) src = ((fontes[i] || {}).json) || {};
-  if (!src.tipo || !src.destinatario) continue;
-  const k = src.tipo + '|' + src.destinatario;
-  if (chave.has(k)) continue;
-  chave.add(k);
-  await new Promise((resolve, reject) => {
-    connection.query(
-      "INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (CURDATE() - INTERVAL 1 DAY, ?, ?, NOW())",
-      [src.tipo, src.destinatario],
-      (e, r) => e ? reject(e) : resolve(r)
-    );
-  });
+codeNode('registrar envio', [60, 200],
+`function decidirRegistros(posts, fontesAll){
+  const grupos = {};
+  for (let i = 0; i < posts.length; i++) {
+    const resp = (posts[i] && posts[i].json) || {};
+    const sc = resp.statusCode;
+    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false; // sucesso POSITIVO
+    const src = ((fontesAll[i] || {}).json) || {};
+    if (!src.tipo || !src.destinatario) continue;
+    const k = src.tipo + '|' + src.destinatario;
+    if (!grupos[k]) grupos[k] = { tipo: src.tipo, destinatario: src.destinatario, todasOk: true };
+    if (!ok) grupos[k].todasOk = false; // se QUALQUER parte falhou, não registra o grupo
+  }
+  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ tipo: g.tipo, destinatario: g.destinatario }));
+}
+// ---fim helpers---
+` + MYSQL +
+`const posts = $input.all();
+const fontesAll = $('preparar envio').all();
+const registros = decidirRegistros(posts, fontesAll);
+for (const r of registros) {
+  await new Promise((resolve, reject) => connection.query(
+    "INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (CURDATE() - INTERVAL 1 DAY, ?, ?, NOW())",
+    [r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));
 }
 connection.end();
 return $input.all();`);
