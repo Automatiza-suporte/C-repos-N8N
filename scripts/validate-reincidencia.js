@@ -72,5 +72,14 @@ if (pg) {
   check('pré-gate: ticket carrega equipe e dentro7d', typeof cau.tickets[0].equipe === 'string' && 'dentro7d' in cau.tickets[0]);
 }
 
+// Task 4 — IA classificadora
+const chat = byName['OpenAI Chat'];
+const clf = byName['classificar falhas'];
+check('OpenAI Chat é gpt-4.1-mini', chat && chat.type === '@n8n/n8n-nodes-langchain.lmChatOpenAi' && JSON.stringify(chat.parameters.model).includes('gpt-4.1-mini'));
+check('classificar falhas é agent', clf && clf.type === '@n8n/n8n-nodes-langchain.agent');
+check('classificar falhas lista a taxonomia fixa', clf && clf.parameters.text.includes('relacionamento') && clf.parameters.text.includes('encerramento') && clf.parameters.text.includes('outros'));
+check('classificar falhas pede SOMENTE JSON', clf && /SOMENTE.*JSON|JSON.*SOMENTE/is.test(clf.parameters.text));
+check('classificar falhas continua em erro', clf && clf.onError === 'continueRegularOutput');
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

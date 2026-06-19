@@ -122,6 +122,42 @@ const dados = $('carregar dados').first().json;
 const cands = selecionarCandidatos(dados.tickets || [], !!dados.rodarEquipe);
 return cands.map(c => ({ json: c }));`);
 
+// OpenAI Chat (modelo) + classificar falhas (agent)
+add({
+  parameters: { model: { __rl: true, value: 'gpt-4.1-mini', mode: 'list', cachedResultName: 'gpt-4.1-mini' }, options: {} },
+  type: '@n8n/n8n-nodes-langchain.lmChatOpenAi', typeVersion: 1.3, position: [-820, 200],
+  id: 'reinc-chat', name: 'OpenAI Chat',
+  credentials: { openAiApi: { id: '2Vtd23TybQm9YpmU', name: 'OpenAI account' } }
+});
+
+add({
+  parameters: { promptType: 'define', text:
+`=Você classifica falhas de atendimento ao cliente em categorias FIXAS. Para cada ticket abaixo, atribua uma ou mais categorias, usando SOMENTE esta lista (exatamente estes rótulos):
+relacionamento, comunicacao, rapidez, acompanhamento, proatividade, organizacao, resolucao, tecnica, registro, encerramento, outros.
+
+Definições:
+- relacionamento: falta de cordialidade/educação/empatia/profissionalismo
+- comunicacao: falta de clareza/comunicação com o cliente
+- rapidez: demora/lentidão imputável ao atendente
+- acompanhamento: não retornou / sem follow-up
+- proatividade: passivo, não antecipou
+- organizacao: desorganização / condução confusa
+- resolucao: não tentou resolver / resolução incompleta
+- tecnica: erro técnico do próprio atendente
+- registro: não registrou contato/tentativa (telefonia/documentação)
+- encerramento: encerrou sem aguardar prazo / sem justificativa
+- outros: não se encaixa nas categorias acima
+
+Responda SOMENTE com um JSON válido, sem texto extra nem comentários, no formato:
+{"<ticket_id>": ["categoria", ...], ...}
+
+Tickets (ticket_id e texto da falha):
+{{ JSON.stringify(($json.tickets || []).map(t => ({ ticket_id: t.ticket_id, falha: t.falhas }))) }}`,
+    options: {} },
+  type: '@n8n/n8n-nodes-langchain.agent', typeVersion: 3.1, position: [-820, 0],
+  id: 'reinc-classificar', name: 'classificar falhas', retryOnFail: true, onError: 'continueRegularOutput'
+});
+
 connect('Start', 'carregar dados');
 connect('carregar dados', 'pré-gate analista');
 
