@@ -168,7 +168,7 @@ function parseCategorias(text, taxonomia){
   let obj; try { obj = JSON.parse(s.slice(i, j + 1)); } catch (e) { return {}; }
   if (!obj || typeof obj !== 'object') return {};
   const set = new Set(taxonomia);
-  const out = {};
+  const out = Object.create(null);
   for (const k of Object.keys(obj)) {
     let cats = obj[k]; if (!Array.isArray(cats)) cats = [cats];
     const limpas = cats.map(c => norm(c)).filter(c => set.has(c));
@@ -179,11 +179,15 @@ function parseCategorias(text, taxonomia){
 function analisarReincidencia(candidatos, classes, teamWeek){
   const analistas = [];
   const teamMap = {};
+  // mescla todas as classificações num único mapa ticket_id -> categorias (independente da
+  // ordem/alinhamento dos itens da IA; ticket_id é único globalmente). proto nulo evita
+  // colisão com chaves herdadas (ex.: ticket_id 'constructor').
+  const byTicket = Object.assign(Object.create(null), ...(classes || []).filter(Boolean));
   for (let i = 0; i < candidatos.length; i++) {
-    const c = candidatos[i]; const cls = classes[i] || {};
+    const c = candidatos[i];
     const catCount = {}, catEx = {};
     for (const t of (c.tickets || [])) {
-      const cats = cls[String(t.ticket_id)] || [];
+      const cats = byTicket[String(t.ticket_id)] || [];
       for (const cat of cats) {
         if (t.dentro7d) {
           if (!catCount[cat]) catCount[cat] = new Set();

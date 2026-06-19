@@ -115,6 +115,13 @@ if (cr) {
   // 1 analista só => não sistêmica
   const rUm = ana([candidatos[1]], [classes[1]], true);
   check('equipe: 1 analista não é sistêmica', rUm.equipes.length === 0);
+  // robustez #1: alinhamento não-posicional (classes em ordem trocada => mesmo resultado)
+  const rTrocado = ana(candidatos, [classes[1], classes[0]], false);
+  check('analista: lookup por ticket_id (ordem das classes não importa)', rTrocado.analistas.length === 1 && rTrocado.analistas[0].nome_normalizado === 'ana' && rTrocado.analistas[0].recorrentes[0].qtd === 2);
+  // robustez #2: ticket_id com nome de chave herdada não derruba o nó
+  const candProto = [ { nome_normalizado: 'eve', nome_exibicao: 'Eve', tickets: [ { ticket_id: 'constructor', falhas: 'x', dentro7d: true, equipe: 'Fiscal' } ] } ];
+  let semCrash = true; try { ana(candProto, [{}], false); } catch (e) { semCrash = false; }
+  check('analista: ticket_id "constructor" não causa crash', semCrash);
 
   // roteamento via execução do nó completo
   const mapa = [
