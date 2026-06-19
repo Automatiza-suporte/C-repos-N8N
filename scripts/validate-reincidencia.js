@@ -140,5 +140,37 @@ if (cr) {
   check('itens têm webhook_url e content', itens.every(x => x.json.webhook_url && x.json.content));
 }
 
+// Task 6 — preparar envio + POST + registrar
+const pe = byName['preparar envio'];
+const post = byName['POST Discord'];
+const re = byName['registrar envio'];
+check('preparar envio existe', !!pe && pe.type === 'n8n-nodes-base.code');
+check('preparar envio consulta discord_envios em CURDATE()', pe && pe.parameters.jsCode.includes('discord_envios') && pe.parameters.jsCode.includes('data_ref = CURDATE()'));
+check('preparar envio trunca 2000 (chunk2000)', pe && pe.parameters.jsCode.includes('chunk2000'));
+check('POST Discord é httpRequest p/ webhook_url', post && post.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(post.parameters).includes('webhook_url'));
+check('POST Discord continua em erro + retry', post && post.onError === 'continueRegularOutput' && post.retryOnFail === true);
+check('POST Discord fullResponse habilitado', post && JSON.stringify(post.parameters.options).includes('fullResponse'));
+check('registrar envio INSERT IGNORE em CURDATE()', re && re.parameters.jsCode.includes('INSERT IGNORE') && re.parameters.jsCode.includes('discord_envios') && re.parameters.jsCode.includes('CURDATE()'));
+if (pe) {
+  const helperOnly = pe.parameters.jsCode.split('// ---fim helpers---')[0];
+  const chunkTest = new Function(helperOnly + '\n;return chunk2000(arguments[0]);');
+  check('chunk2000: <=2000 → 1 parte', chunkTest('a'.repeat(1500)).length === 1);
+  check('chunk2000: >2000 → >=2 partes', chunkTest('a'.repeat(4500)).length >= 2);
+}
+if (re) {
+  const regHelpers = re.parameters.jsCode.split('// ---fim helpers---')[0];
+  const decidir = new Function(regHelpers + '\n;return decidirRegistros(arguments[0], arguments[1]);');
+  const fontes = [
+    { json: { tipo: 'reincidencia_analista', destinatario: 'sup|ana' } },
+    { json: { tipo: 'reincidencia_analista', destinatario: 'sup|ana' } },
+    { json: { tipo: 'reincidencia_equipe', destinatario: 'ger|fiscal' } }
+  ];
+  let r = decidir([{ json: { statusCode: 500 } }, { json: { statusCode: 204 } }, { json: { statusCode: 204 } }], fontes);
+  check('registrar: grupo com parte falha NÃO registra', !r.some(x => x.destinatario === 'sup|ana'));
+  check('registrar: grupo todo ok registra', r.some(x => x.destinatario === 'ger|fiscal'));
+  r = decidir([{ json: { statusCode: 204 } }, { json: { statusCode: 204 } }, { json: { statusCode: 204 } }], fontes);
+  check('registrar: sup|ana (2 partes ok) registra 1x', r.filter(x => x.destinatario === 'sup|ana').length === 1);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

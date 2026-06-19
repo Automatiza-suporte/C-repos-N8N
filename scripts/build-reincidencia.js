@@ -251,6 +251,66 @@ for (const e of res.equipes) {
 }
 return saida;`);
 
+// preparar envio — idempotência (CURDATE) + chunk 2000
+codeNode('preparar envio', [-380, 0], HELPERS + '// ---fim helpers---\n' + MYSQL +
+`const entrada = $input.all().map(i => i.json).filter(x => x && x.webhook_url && x.tipo && x.destinatario);
+if (!entrada.length) { connection.end(); return []; }
+
+const jaEnviados = await new Promise((resolve, reject) => {
+  connection.query("SELECT tipo, destinatario FROM discord_envios WHERE data_ref = CURDATE()", (e, r) => e ? reject(e) : resolve(r));
+});
+connection.end();
+const visto = new Set(jaEnviados.map(r => r.tipo + '|' + r.destinatario));
+
+const saida = [];
+for (const m of entrada) {
+  if (visto.has(m.tipo + '|' + m.destinatario)) continue; // idempotência
+  const partes = chunk2000(m.content);
+  partes.forEach((p, idx) => {
+    saida.push({ json: { tipo: m.tipo, destinatario: m.destinatario, webhook_url: m.webhook_url, content: p, parte: idx + 1, total_partes: partes.length } });
+  });
+}
+return saida;`);
+
+add({
+  parameters: {
+    method: 'POST', url: '={{ $json.webhook_url }}',
+    sendBody: true, specifyBody: 'json',
+    jsonBody: '={{ JSON.stringify({ content: $json.content }) }}',
+    options: { batching: { batch: { batchSize: 1, batchInterval: 1200 } }, response: { response: { fullResponse: true } } }
+  },
+  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-160, 0],
+  id: 'reinc-post', name: 'POST Discord', retryOnFail: true, waitBetweenTries: 3000, onError: 'continueRegularOutput'
+});
+
+codeNode('registrar envio', [60, 0],
+`function decidirRegistros(posts, fontesAll){
+  const grupos = {};
+  for (let i = 0; i < posts.length; i++) {
+    const resp = (posts[i] && posts[i].json) || {};
+    const sc = resp.statusCode;
+    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false;
+    const src = ((fontesAll[i] || {}).json) || {};
+    if (!src.tipo || !src.destinatario) continue;
+    const k = src.tipo + '|' + src.destinatario;
+    if (!grupos[k]) grupos[k] = { tipo: src.tipo, destinatario: src.destinatario, todasOk: true };
+    if (!ok) grupos[k].todasOk = false;
+  }
+  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ tipo: g.tipo, destinatario: g.destinatario }));
+}
+// ---fim helpers---
+` + MYSQL +
+`const posts = $input.all();
+const fontesAll = $('preparar envio').all();
+const registros = decidirRegistros(posts, fontesAll);
+for (const r of registros) {
+  await new Promise((resolve, reject) => connection.query(
+    "INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (CURDATE(), ?, ?, NOW())",
+    [r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));
+}
+connection.end();
+return $input.all();`);
+
 connect('Start', 'carregar dados');
 connect('carregar dados', 'pré-gate analista');
 

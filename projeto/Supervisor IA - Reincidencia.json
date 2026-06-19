@@ -105,6 +105,65 @@
       ],
       "id": "reinc-contar-reincidencia",
       "name": "contar reincidencia"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction norm(s){ return String(s == null ? '' : s).trim().toLowerCase().replace(/\\s+/g, ' '); }\nfunction num(x){ const n = Number(x); return Number.isFinite(n) ? n : null; }\nfunction chunk2000(texto){\n  const s = String(texto == null ? '' : texto);\n  if (s.length <= 2000) return [s];\n  const partes = []; let resto = s;\n  while (resto.length > 2000) {\n    let corte = resto.lastIndexOf('\\n', 2000);\n    if (corte < 1000) corte = 2000;\n    partes.push(resto.slice(0, corte));\n    resto = resto.slice(corte);\n  }\n  if (resto.length) partes.push(resto);\n  return partes;\n}\n// ---fim helpers---\nconst mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nconst entrada = $input.all().map(i => i.json).filter(x => x && x.webhook_url && x.tipo && x.destinatario);\nif (!entrada.length) { connection.end(); return []; }\n\nconst jaEnviados = await new Promise((resolve, reject) => {\n  connection.query(\"SELECT tipo, destinatario FROM discord_envios WHERE data_ref = CURDATE()\", (e, r) => e ? reject(e) : resolve(r));\n});\nconnection.end();\nconst visto = new Set(jaEnviados.map(r => r.tipo + '|' + r.destinatario));\n\nconst saida = [];\nfor (const m of entrada) {\n  if (visto.has(m.tipo + '|' + m.destinatario)) continue; // idempotência\n  const partes = chunk2000(m.content);\n  partes.forEach((p, idx) => {\n    saida.push({ json: { tipo: m.tipo, destinatario: m.destinatario, webhook_url: m.webhook_url, content: p, parte: idx + 1, total_partes: partes.length } });\n  });\n}\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        0
+      ],
+      "id": "reinc-preparar-envio",
+      "name": "preparar envio"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhook_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.content }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -160,
+        0
+      ],
+      "id": "reinc-post",
+      "name": "POST Discord",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function decidirRegistros(posts, fontesAll){\n  const grupos = {};\n  for (let i = 0; i < posts.length; i++) {\n    const resp = (posts[i] && posts[i].json) || {};\n    const sc = resp.statusCode;\n    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false;\n    const src = ((fontesAll[i] || {}).json) || {};\n    if (!src.tipo || !src.destinatario) continue;\n    const k = src.tipo + '|' + src.destinatario;\n    if (!grupos[k]) grupos[k] = { tipo: src.tipo, destinatario: src.destinatario, todasOk: true };\n    if (!ok) grupos[k].todasOk = false;\n  }\n  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ tipo: g.tipo, destinatario: g.destinatario }));\n}\n// ---fim helpers---\nconst mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nconst posts = $input.all();\nconst fontesAll = $('preparar envio').all();\nconst registros = decidirRegistros(posts, fontesAll);\nfor (const r of registros) {\n  await new Promise((resolve, reject) => connection.query(\n    \"INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (CURDATE(), ?, ?, NOW())\",\n    [r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));\n}\nconnection.end();\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        60,
+        0
+      ],
+      "id": "reinc-registrar-envio",
+      "name": "registrar envio"
     }
   ],
   "connections": {
