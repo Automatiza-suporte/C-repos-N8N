@@ -188,6 +188,72 @@
           }
         ]
       ]
+    },
+    "pré-gate analista": {
+      "main": [
+        [
+          {
+            "node": "classificar falhas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "classificar falhas",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "classificar falhas": {
+      "main": [
+        [
+          {
+            "node": "contar reincidencia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "contar reincidencia": {
+      "main": [
+        [
+          {
+            "node": "preparar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preparar envio": {
+      "main": [
+        [
+          {
+            "node": "POST Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Discord": {
+      "main": [
+        [
+          {
+            "node": "registrar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "pinData": {},

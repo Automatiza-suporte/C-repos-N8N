@@ -172,5 +172,19 @@ if (re) {
   check('registrar: sup|ana (2 partes ok) registra 1x', r.filter(x => x.destinatario === 'sup|ana').length === 1);
 }
 
+// Task 7 — conexões
+const C = out.connections;
+function liga(de, para, idx) { const s = C[de] && C[de].main && C[de].main[idx || 0]; return Array.isArray(s) && s.some(x => x.node === para); }
+function ligaAI(de, para) { const s = C[de] && C[de].ai_languageModel && C[de].ai_languageModel[0]; return Array.isArray(s) && s.some(x => x.node === para); }
+check('Start -> carregar dados', liga('Start', 'carregar dados'));
+check('carregar dados -> pré-gate analista', liga('carregar dados', 'pré-gate analista'));
+check('pré-gate analista -> classificar falhas', liga('pré-gate analista', 'classificar falhas'));
+check('OpenAI Chat -> classificar falhas (ai)', ligaAI('OpenAI Chat', 'classificar falhas'));
+check('classificar falhas -> contar reincidencia', liga('classificar falhas', 'contar reincidencia'));
+check('contar reincidencia -> preparar envio', liga('contar reincidencia', 'preparar envio'));
+check('preparar envio -> POST Discord', liga('preparar envio', 'POST Discord'));
+check('POST Discord -> registrar envio', liga('POST Discord', 'registrar envio'));
+check('todos destinos existem', (() => { const nomes = new Set(out.nodes.map(n => n.name)); for (const de of Object.keys(C)) for (const t of Object.keys(C[de])) for (const g of C[de][t]) for (const c of (g||[])) if (!nomes.has(c.node)) return false; return true; })());
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

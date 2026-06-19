@@ -311,8 +311,15 @@ for (const r of registros) {
 connection.end();
 return $input.all();`);
 
+// conexões
 connect('Start', 'carregar dados');
 connect('carregar dados', 'pré-gate analista');
+connect('pré-gate analista', 'classificar falhas');
+connect('OpenAI Chat', 'classificar falhas', { type: 'ai_languageModel' });
+connect('classificar falhas', 'contar reincidencia');
+connect('contar reincidencia', 'preparar envio');
+connect('preparar envio', 'POST Discord');
+connect('POST Discord', 'registrar envio');
 
 const wf = {
   name: 'Supervisor IA - Reincidencia',
