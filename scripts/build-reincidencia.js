@@ -75,7 +75,7 @@ codeNode('carregar dados', [-1200, 0],
 function rodarEquipeFor(d){ return isoWeekNumber(d) % 2 === 0; }
 // ---fim helpers---
 ` + MYSQL +
-`const equipes = ['equipe vermelha','equipe amarela','banco de dados','equipe verde','equipe azul','fiscal','Receptivo Automatiza'];
+`const equipes = ['equipe vermelha','equipe amarela','banco de dados','equipe verde','equipe azul','fiscal','receptivo automatiza'];
 function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
 
 const tickets = await q(

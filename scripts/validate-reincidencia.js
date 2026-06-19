@@ -36,7 +36,7 @@ const cd = byName['carregar dados'];
 check('carregar dados existe (Code)', !!cd && cd.type === 'n8n-nodes-base.code');
 check('carregar dados lê janela 14d', cd && cd.parameters.jsCode.includes('INTERVAL 14 DAY'));
 check('carregar dados marca dentro7d (7d)', cd && cd.parameters.jsCode.includes('INTERVAL 7 DAY') && cd.parameters.jsCode.includes('dentro7d'));
-check('carregar dados filtra 7 equipes + falhas não vazias', cd && cd.parameters.jsCode.includes('Receptivo Automatiza') && cd.parameters.jsCode.includes("TRIM(falhas) <> ''"));
+check('carregar dados filtra 7 equipes + falhas não vazias', cd && cd.parameters.jsCode.includes('receptivo automatiza') && cd.parameters.jsCode.includes("TRIM(falhas) <> ''"));
 check('carregar dados lê colaborador_discord', cd && cd.parameters.jsCode.includes('colaborador_discord'));
 check('carregar dados retorna tickets/mapa/rodarEquipe', cd && cd.parameters.jsCode.includes('tickets') && cd.parameters.jsCode.includes('mapa') && cd.parameters.jsCode.includes('rodarEquipe'));
 if (cd) {
