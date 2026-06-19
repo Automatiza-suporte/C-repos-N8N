@@ -156,8 +156,8 @@ const arr = Object.values(por).map(g => ({
 function top(lista, fmt) { return lista.slice(0, 10).map((x, i) => (i + 1) + '. ' + fmt(x)).join('\\n') || '(sem dados)'; }
 
 const topNota = arr.filter(x => x.qtd >= MIN_TICKETS).sort((a, b) => b.nota_media - a.nota_media);
-const topProd = arr.filter(x => x.qtd >= MIN_TICKETS).sort((a, b) => b.qtd - a.qtd);
-const topTempo = arr.filter(x => x.qtd >= MIN_TICKETS && x.tempo_medio !== null).sort((a, b) => a.tempo_medio - b.tempo_medio);
+const topProd = arr.slice().sort((a, b) => b.qtd - a.qtd);
+const topTempo = arr.filter(x => x.tempo_medio !== null).sort((a, b) => a.tempo_medio - b.tempo_medio);
 const topGeral = arr.filter(x => x.qtd >= MIN_TICKETS)
   .map(x => ({ nome: x.nome, score: x.nota_media + Math.min(x.qtd, 20) / 20 }))
   .sort((a, b) => b.score - a.score);
@@ -178,10 +178,11 @@ const content = [
   top(topGeral, x => x.nome)
 ].join('\\n');
 
-const destinos = [].concat(
+function dedupDest(arr){ const v=new Set(); const o=[]; for(const d of arr){ if(v.has(d.destinatario)) continue; v.add(d.destinatario); o.push(d);} return o; }
+const destinos = dedupDest([].concat(
   ativos().filter(m => m.papel === 'supervisor').map(m => ({ destinatario: m.nome_normalizado, webhook_url: m.webhook_url })),
   gerencia()
-);
+));
 return destinos.map(d => ({ json: { tipo: 'ranking', destinatario: d.destinatario, webhook_url: d.webhook_url, content } }));`);
 
 // Task 6: detectar alertas
@@ -219,7 +220,7 @@ for (const k of Object.keys(d1)) {
   const notaMedia = g.nNota ? g.somaNota / g.nNota : null;
   const sinais = [];
 
-  if (mVol > 0 && (g.volume - mVol) / mVol > 0.5)
+  if (mVol > 0 && Math.abs(g.volume - mVol) / mVol > 0.5)
     sinais.push('Volume: ' + g.volume + ' vs média ' + mVol.toFixed(1) + ' (' + (g.volume >= mVol ? '+' : '') + (((g.volume - mVol) / mVol) * 100).toFixed(0) + '%)');
   if (notaMedia !== null && notaMedia < 7)
     sinais.push('Nota média do dia: ' + notaMedia.toFixed(2) + ' (< 7)');
@@ -231,7 +232,8 @@ for (const k of Object.keys(d1)) {
   if (!sinais.length) continue;
 
   const content = ['**⚠️ Alerta operacional — ' + g.equipe + '**', '', ...sinais.map(s => '• ' + s), '', 'Investigar causa.'].join('\\n');
-  const destinos = [].concat(supervisoresEquipe(g.equipe), gerencia());
+  function dedupDest(arr){ const v=new Set(); const o=[]; for(const d of arr){ if(v.has(d.destinatario)) continue; v.add(d.destinatario); o.push(d);} return o; }
+  const destinos = dedupDest([].concat(supervisoresEquipe(g.equipe), gerencia()));
   for (const d of destinos) itens.push({ json: { tipo: 'alerta', destinatario: d.destinatario, webhook_url: d.webhook_url, content } });
 }
 return itens;`);
@@ -413,16 +415,23 @@ add({
 });
 
 codeNode('registrar envio', [60, 200], MYSQL +
-`const itens = $('preparar envio').all().map(i => i.json);
+`const fontes = $('preparar envio').all();
+const saidas = $input.all();
 const chave = new Set();
-for (const m of itens) {
-  const k = m.tipo + '|' + m.destinatario;
+for (let i = 0; i < saidas.length; i++) {
+  const resp = saidas[i].json || {};
+  if (resp.error) continue; // POST falhou -> não registra (permite reenvio)
+  let src = null;
+  try { const m = $('preparar envio').itemMatching(i); if (m && m.json) src = m.json; } catch (e) {}
+  if (!src) src = ((fontes[i] || {}).json) || {};
+  if (!src.tipo || !src.destinatario) continue;
+  const k = src.tipo + '|' + src.destinatario;
   if (chave.has(k)) continue;
   chave.add(k);
   await new Promise((resolve, reject) => {
     connection.query(
       "INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (CURDATE() - INTERVAL 1 DAY, ?, ?, NOW())",
-      [m.tipo, m.destinatario],
+      [src.tipo, src.destinatario],
       (e, r) => e ? reject(e) : resolve(r)
     );
   });

@@ -59,19 +59,27 @@ if (aa) {
 const cr = byName['calcular rankings'];
 check('calcular rankings existe', !!cr && cr.type === 'n8n-nodes-base.code');
 if (cr) {
-  const mkT = (nome, nota) => ({ responsavel_ticket: nome, equipe: 'Fiscal', nota, tempo_resolucao_horas: '3.0' });
+  const mkT = (nome, nota) => ({ responsavel_ticket: nome, equipe: 'Equipe Amarela', nota, tempo_resolucao_horas: '3.0' });
   const analises = [];
   for (let i = 0; i < 4; i++) analises.push(mkT('Ana', 10));   // 4 tickets nota 10
-  analises.push(mkT('Bob', 10)); analises.push(mkT('Bob', 10)); // 2 tickets (abaixo do min 3)
+  analises.push(mkT('Bob', 10)); analises.push(mkT('Bob', 10)); // 2 tickets (abaixo do min 3 para nota)
   const dados = { analises, hist: [], mapa: [
-    { nome_normalizado: 'sup', papel: 'supervisor', equipe: 'Fiscal', webhook_url: 'http://w/sup', ativo: 'S' },
-    { nome_normalizado: 'ger', papel: 'gerente', equipe: '', webhook_url: 'http://w/ger', ativo: 'S' }
+    { nome_normalizado: 'felipe alquimim', papel: 'supervisor', equipe: 'Equipe Amarela', webhook_url: 'http://w/f', ativo: 'S' },
+    { nome_normalizado: 'felipe alquimim', papel: 'supervisor', equipe: 'Receptivo Automatiza', webhook_url: 'http://w/f', ativo: 'S' },
+    { nome_normalizado: 'felipe alquimim', papel: 'gerente', equipe: '', webhook_url: 'http://w/f', ativo: 'S' }
   ] };
   const $mock = () => ({ first: () => ({ json: dados }), all: () => [{ json: dados }] });
   const r = runCode(cr.parameters.jsCode, ['$'], [$mock]);
   check('rankings: gera itens de ranking', r.length > 0 && r.every(x => x.json.tipo === 'ranking'));
-  check('rankings: destinos sup + gerencia', r.some(x => x.json.destinatario === 'sup') && r.some(x => x.json.destinatario === 'ger'));
-  check('rankings: respeita min 3 tickets (Ana no topo de nota, Bob fora)', r[0].json.content.includes('Ana') && !r[0].json.content.includes('Bob'));
+  check('rankings: dedup felipe (1 item)', r.filter(x => x.json.destinatario === 'felipe alquimim').length === 1);
+  const notaSec = r[0].json.content.split('__TOP 10 — Produtividade__')[0];
+  check('rankings: nota respeita min 3 (Ana na seção de nota, Bob não)', notaSec.includes('Ana') && !notaSec.includes('Bob'));
+  check('rankings: produtividade não filtra por min (Bob aparece)', r[0].json.content.includes('Bob'));
+
+  // dedup: felipe como supervisor (Fiscal) E gerente => 1 item de ranking
+  const dadosFelipe = { analises: [ {responsavel_ticket:'Ana',equipe:'Fiscal',nota:10,tempo_resolucao_horas:'3.0'},{responsavel_ticket:'Ana',equipe:'Fiscal',nota:10,tempo_resolucao_horas:'3.0'},{responsavel_ticket:'Ana',equipe:'Fiscal',nota:10,tempo_resolucao_horas:'3.0'} ], hist: [], mapa: [ {nome_normalizado:'felipe',papel:'supervisor',equipe:'Fiscal',webhook_url:'http://w/f',ativo:'S'}, {nome_normalizado:'felipe',papel:'gerente',equipe:'',webhook_url:'http://w/f',ativo:'S'} ] };
+  const rF = runCode(cr.parameters.jsCode, ['$'], [() => ({ first: () => ({ json: dadosFelipe }), all: () => [{ json: dadosFelipe }] })]);
+  check('rankings: dedup destinatario (felipe 1 item)', rF.filter(x => x.json.destinatario === 'felipe').length === 1);
 }
 
 // Task 6
@@ -103,8 +111,10 @@ if (dal) {
   check('alertas: dispara sentimento', /sentimento/i.test(c));
   check('alertas: destinos sup+gerencia', r.some(x => x.json.destinatario === 'sup') && r.some(x => x.json.destinatario === 'ger'));
 
-  // sem desvio => nenhum alerta
-  const calmo = { analises: [{ equipe: 'Fiscal', nota: 9, risco_cancelamento: 'baixo', sentimento_cliente: 'positivo' }], hist, mapa };
+  // sem desvio => nenhum alerta (10 tickets Fiscal, nota 9, risco baixo, sentimento positivo)
+  const calmoAnalises = [];
+  for (let i = 0; i < 10; i++) calmoAnalises.push({ equipe: 'Fiscal', nota: 9, risco_cancelamento: 'baixo', sentimento_cliente: 'positivo' });
+  const calmo = { analises: calmoAnalises, hist, mapa };
   const r2 = runCode(dal.parameters.jsCode, ['$'], [() => ({ first: () => ({ json: calmo }), all: () => [{ json: calmo }] })]);
   check('alertas: sem desvio => 0 alertas', r2.length === 0);
 }
