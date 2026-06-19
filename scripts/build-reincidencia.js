@@ -61,7 +61,38 @@ add({
   id: 'reinc-start', name: 'Start'
 });
 
-// (próximas tasks adicionam nós aqui)
+// carregar dados — 14d de tickets com falhas, flag dentro7d, mapa, paridade ISO week
+codeNode('carregar dados', [-1200, 0],
+`function isoWeekNumber(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const fDay = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - fDay + 3);
+  return 1 + Math.round((date - firstThursday) / 604800000);
+}
+function rodarEquipeFor(d){ return isoWeekNumber(d) % 2 === 0; }
+// ---fim helpers---
+` + MYSQL +
+`const equipes = ['equipe vermelha','equipe amarela','banco de dados','equipe verde','equipe azul','fiscal','Receptivo Automatiza'];
+function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
+
+const tickets = await q(
+  \`SELECT ticket_id, TRIM(equipe) AS equipe, responsavel_ticket, nota, sentimento_cliente, falhas,
+          (DATE(data_finalizacao) >= CURDATE() - INTERVAL 7 DAY) AS dentro7d
+   FROM ticket_analise_ia
+   WHERE DATE(data_finalizacao) BETWEEN CURDATE() - INTERVAL 14 DAY AND CURDATE() - INTERVAL 1 DAY
+     AND LOWER(TRIM(equipe)) IN (?)
+     AND falhas IS NOT NULL AND TRIM(falhas) <> ''\`,
+  [equipes]
+);
+
+const mapa = await q("SELECT nome_normalizado, nome_exibicao, equipe, papel, webhook_url, ativo FROM colaborador_discord WHERE ativo = 'S'");
+connection.end();
+
+const rodarEquipe = rodarEquipeFor(new Date());
+return [{ json: { tickets, mapa, rodarEquipe } }];`);
 
 connect('Start', 'carregar dados');
 
