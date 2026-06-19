@@ -81,5 +81,57 @@ check('classificar falhas lista a taxonomia fixa', clf && clf.parameters.text.in
 check('classificar falhas pede SOMENTE JSON', clf && /SOMENTE.*JSON|JSON.*SOMENTE/is.test(clf.parameters.text));
 check('classificar falhas continua em erro', clf && clf.onError === 'continueRegularOutput');
 
+// Task 5 — contar reincidencia
+const cr = byName['contar reincidencia'];
+check('contar reincidencia existe', !!cr && cr.type === 'n8n-nodes-base.code');
+if (cr) {
+  const helpers = cr.parameters.jsCode.split('// ---fim helpers---')[0];
+  const TAX = ['relacionamento','comunicacao','rapidez','acompanhamento','proatividade','organizacao','resolucao','tecnica','registro','encerramento','outros'];
+  // parseCategorias: robusto a cercas/texto extra; filtra fora da taxonomia; default 'outros'
+  const parse = new Function(helpers + '\n;return parseCategorias(arguments[0], arguments[1]);');
+  const p1 = parse('```json\n{"10": ["rapidez","XPTO"], "11": ["registro"]}\n``` fim', TAX);
+  check('parse: extrai apesar de cercas/texto', JSON.stringify(p1['10']) === JSON.stringify(['rapidez']) && JSON.stringify(p1['11']) === JSON.stringify(['registro']));
+  check('parse: categoria inválida vira outros', JSON.stringify(parse('{"9": ["NAOEXISTE"]}', TAX)['9']) === JSON.stringify(['outros']));
+  check('parse: lixo total => {}', JSON.stringify(parse('sem json aqui', TAX)) === '{}');
+
+  // analisarReincidencia
+  const ana = new Function(helpers + '\n;return analisarReincidencia(arguments[0], arguments[1], arguments[2]);');
+  // analista Ana: rapidez em 2 tickets 7d => reincidente; Bob: rapidez em 1 => não
+  const candidatos = [
+    { nome_normalizado: 'ana', nome_exibicao: 'Ana', tickets: [
+      { ticket_id: 1, falhas: 'demorou', dentro7d: true, equipe: 'Fiscal' },
+      { ticket_id: 2, falhas: 'lento', dentro7d: true, equipe: 'Fiscal' } ] },
+    { nome_normalizado: 'bob', nome_exibicao: 'Bob', tickets: [
+      { ticket_id: 3, falhas: 'demorou', dentro7d: true, equipe: 'Fiscal' } ] }
+  ];
+  const classes = [ { '1': ['rapidez'], '2': ['rapidez'] }, { '3': ['rapidez'] } ];
+  const rNormal = ana(candidatos, classes, false);
+  check('analista: Ana reincidente (rapidez 2x)', rNormal.analistas.length === 1 && rNormal.analistas[0].nome_normalizado === 'ana');
+  check('analista: recorrente tem qtd>=2', rNormal.analistas[0].recorrentes[0].qtd === 2);
+  check('analista: sem equipes na semana normal', rNormal.equipes.length === 0);
+  // semana de equipe: rapidez em 2 analistas distintos (Ana, Bob) => sistêmica
+  const rEquipe = ana(candidatos, classes, true);
+  check('equipe: rapidez sistêmica (2 analistas)', rEquipe.equipes.length === 1 && rEquipe.equipes[0].sistemicas[0].categoria === 'rapidez' && rEquipe.equipes[0].sistemicas[0].analistas.length === 2);
+  // 1 analista só => não sistêmica
+  const rUm = ana([candidatos[1]], [classes[1]], true);
+  check('equipe: 1 analista não é sistêmica', rUm.equipes.length === 0);
+
+  // roteamento via execução do nó completo
+  const mapa = [
+    { nome_normalizado: 'sup', papel: 'supervisor', equipe: 'Fiscal', webhook_url: 'http://w/sup', ativo: 'S' },
+    { nome_normalizado: 'ger', papel: 'gerente', equipe: '', webhook_url: 'http://w/ger', ativo: 'S' }
+  ];
+  const dados = { mapa, rodarEquipe: true };
+  const $mock = (nm) => {
+    if (nm === 'carregar dados') return { first: () => ({ json: dados }) };
+    if (nm === 'pré-gate analista') return { all: () => candidatos.map(c => ({ json: c })) };
+  };
+  const $input = { all: () => classes.map(c => ({ json: { output: JSON.stringify(c) } })) };
+  const itens = runCode(cr.parameters.jsCode, ['$', '$input'], [$mock, $input]);
+  check('roteia analista => supervisor (composto)', itens.some(x => x.json.tipo === 'reincidencia_analista' && x.json.destinatario === 'sup|ana'));
+  check('roteia equipe => gerencia (composto)', itens.some(x => x.json.tipo === 'reincidencia_equipe' && x.json.destinatario === 'ger|fiscal'));
+  check('itens têm webhook_url e content', itens.every(x => x.json.webhook_url && x.json.content));
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

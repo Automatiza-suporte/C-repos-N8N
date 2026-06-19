@@ -1,4 +1,4 @@
-const fs = require('fs');
+﻿const fs = require('fs');
 const path = require('path');
 const OUT = path.join(__dirname, '..', 'projeto', 'Supervisor IA - Reincidencia.json');
 
@@ -157,6 +157,95 @@ Tickets (ticket_id e texto da falha):
   type: '@n8n/n8n-nodes-langchain.agent', typeVersion: 3.1, position: [-820, 0],
   id: 'reinc-classificar', name: 'classificar falhas', retryOnFail: true, onError: 'continueRegularOutput'
 });
+
+// contar reincidencia — parse + contagem determinística + roteamento
+codeNode('contar reincidencia', [-600, 0], HELPERS + ROUTING +
+`const TAXONOMIA = ${JSON.stringify(TAXONOMIA)};
+function parseCategorias(text, taxonomia){
+  const s = String(text == null ? '' : text);
+  const i = s.indexOf('{'), j = s.lastIndexOf('}');
+  if (i < 0 || j <= i) return {};
+  let obj; try { obj = JSON.parse(s.slice(i, j + 1)); } catch (e) { return {}; }
+  if (!obj || typeof obj !== 'object') return {};
+  const set = new Set(taxonomia);
+  const out = {};
+  for (const k of Object.keys(obj)) {
+    let cats = obj[k]; if (!Array.isArray(cats)) cats = [cats];
+    const limpas = cats.map(c => norm(c)).filter(c => set.has(c));
+    out[String(k)] = limpas.length ? Array.from(new Set(limpas)) : ['outros'];
+  }
+  return out;
+}
+function analisarReincidencia(candidatos, classes, teamWeek){
+  const analistas = [];
+  const teamMap = {};
+  for (let i = 0; i < candidatos.length; i++) {
+    const c = candidatos[i]; const cls = classes[i] || {};
+    const catCount = {}, catEx = {};
+    for (const t of (c.tickets || [])) {
+      const cats = cls[String(t.ticket_id)] || [];
+      for (const cat of cats) {
+        if (t.dentro7d) {
+          if (!catCount[cat]) catCount[cat] = new Set();
+          catCount[cat].add(String(t.ticket_id));
+          if (!catEx[cat]) catEx[cat] = [];
+          if (catEx[cat].length < 3) catEx[cat].push(t.falhas);
+        }
+        if (teamWeek) {
+          const ek = norm(t.equipe);
+          if (!teamMap[ek]) teamMap[ek] = { equipe: String(t.equipe == null ? '' : t.equipe).trim(), cats: {} };
+          if (!teamMap[ek].cats[cat]) teamMap[ek].cats[cat] = new Set();
+          teamMap[ek].cats[cat].add(c.nome_normalizado);
+        }
+      }
+    }
+    const recorrentes = Object.keys(catCount).filter(cat => catCount[cat].size >= 2)
+      .map(cat => ({ categoria: cat, qtd: catCount[cat].size, exemplos: catEx[cat] || [] }));
+    if (recorrentes.length) {
+      const eqs = Array.from(new Set((c.tickets || []).filter(t => t.dentro7d).map(t => String(t.equipe == null ? '' : t.equipe).trim()).filter(Boolean)));
+      analistas.push({ nome_normalizado: c.nome_normalizado, nome_exibicao: c.nome_exibicao, equipes: eqs, recorrentes });
+    }
+  }
+  const equipes = [];
+  if (teamWeek) {
+    for (const ek of Object.keys(teamMap)) {
+      const tm = teamMap[ek];
+      const sis = Object.keys(tm.cats).filter(cat => tm.cats[cat].size >= 2)
+        .map(cat => ({ categoria: cat, analistas: Array.from(tm.cats[cat]) }));
+      if (sis.length) equipes.push({ equipe: tm.equipe, sistemicas: sis });
+    }
+  }
+  return { analistas, equipes };
+}
+// ---fim helpers---
+const dados = $('carregar dados').first().json;
+const mapa = dados.mapa;
+const candidatos = $('pré-gate analista').all().map(f => f.json);
+const classes = $input.all().map(item => parseCategorias(String(item.json.output || item.json.text || ''), TAXONOMIA));
+const res = analisarReincidencia(candidatos, classes, !!dados.rodarEquipe);
+
+const saida = [];
+for (const a of res.analistas) {
+  const linhas = a.recorrentes.map(r => '• ' + r.categoria + ' (' + r.qtd + 'x) — ex.: ' + (r.exemplos || []).join(' | '));
+  const content = ['**🔁 Reincidência semanal — ' + a.nome_exibicao + '**', 'Equipe(s): ' + a.equipes.join(', '),
+    'Categorias recorrentes (≥2 tickets nos últimos 7 dias):', '', ...linhas].join('\\n');
+  const destinos = [];
+  for (const eq of a.equipes) for (const s of supervisoresEquipe(eq)) destinos.push(s);
+  const vistos = new Set();
+  for (const d of destinos) {
+    if (vistos.has(d.destinatario)) continue; vistos.add(d.destinatario);
+    saida.push({ json: { tipo: 'reincidencia_analista', destinatario: d.destinatario + '|' + a.nome_normalizado, webhook_url: d.webhook_url, content } });
+  }
+}
+for (const e of res.equipes) {
+  const linhas = e.sistemicas.map(s => '• ' + s.categoria + ' — ' + s.analistas.length + ' analistas');
+  const content = ['**🏢 Reincidência sistêmica (quinzenal) — ' + e.equipe + '**',
+    'Categorias afetando 2+ analistas (últimos 14 dias):', '', ...linhas].join('\\n');
+  for (const g of gerencia()) {
+    saida.push({ json: { tipo: 'reincidencia_equipe', destinatario: g.destinatario + '|' + norm(e.equipe), webhook_url: g.webhook_url, content } });
+  }
+}
+return saida;`);
 
 connect('Start', 'carregar dados');
 connect('carregar dados', 'pré-gate analista');
