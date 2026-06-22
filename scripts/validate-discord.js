@@ -76,31 +76,47 @@ if (aa) {
   check('agg: analista sem destino é descartado', rSem.length === 0);
 }
 
-// Task 5
+// Task 5 — ranking: supervisor vê só a própria equipe; gerência vê o global
 const cr = byName['calcular rankings'];
 check('calcular rankings existe', !!cr && cr.type === 'n8n-nodes-base.code');
 if (cr) {
-  const mkT = (nome, nota) => ({ responsavel_ticket: nome, equipe: 'Equipe Amarela', nota, tempo_resolucao_horas: '3.0' });
+  const mkT = (nome, equipe, nota) => ({ responsavel_ticket: nome, equipe, nota, tempo_resolucao_horas: '3.0' });
   const analises = [];
-  for (let i = 0; i < 4; i++) analises.push(mkT('Ana', 10));   // 4 tickets nota 10
-  analises.push(mkT('Bob', 10)); analises.push(mkT('Bob', 10)); // 2 tickets (abaixo do min 3 para nota)
+  for (let i = 0; i < 4; i++) analises.push(mkT('Ana', 'Equipe Verde', 10));      // Verde, 4 tickets
+  analises.push(mkT('Bob', 'Equipe Verde', 10)); analises.push(mkT('Bob', 'Equipe Verde', 10)); // Verde, 2 (< min 3)
+  for (let i = 0; i < 3; i++) analises.push(mkT('Victor', 'Equipe Azul', 8));      // Azul, 3 tickets
   const dados = { analises, hist: [], mapa: [
-    { nome_normalizado: 'felipe alquimim', papel: 'supervisor', equipe: 'Equipe Amarela', webhook_url: 'http://w/f', ativo: 'S' },
-    { nome_normalizado: 'felipe alquimim', papel: 'supervisor', equipe: 'Receptivo Automatiza', webhook_url: 'http://w/f', ativo: 'S' },
-    { nome_normalizado: 'felipe alquimim', papel: 'gerente', equipe: '', webhook_url: 'http://w/f', ativo: 'S' }
+    { nome_normalizado: 'wesley', papel: 'supervisor', equipe: 'Equipe Verde', webhook_url: 'http://w/wes', ativo: 'S' },
+    { nome_normalizado: 'tadeu', papel: 'supervisor', equipe: 'Equipe Azul', webhook_url: 'http://w/tad', ativo: 'S' },
+    { nome_normalizado: 'felipe', papel: 'gerente', equipe: '', webhook_url: 'http://w/fel', ativo: 'S' }
   ] };
   const $mock = () => ({ first: () => ({ json: dados }), all: () => [{ json: dados }] });
   const r = runCode(cr.parameters.jsCode, ['$'], [$mock]);
   check('rankings: gera itens de ranking', r.length > 0 && r.every(x => x.json.tipo === 'ranking'));
-  check('rankings: dedup felipe (1 item)', r.filter(x => x.json.destinatario === 'felipe alquimim').length === 1);
-  const notaSec = r[0].json.content.split('__TOP 10 — Produtividade__')[0];
-  check('rankings: nota respeita min 3 (Ana na seção de nota, Bob não)', notaSec.includes('Ana') && !notaSec.includes('Bob'));
-  check('rankings: produtividade não filtra por min (Bob aparece)', r[0].json.content.includes('Bob'));
 
-  // dedup: felipe como supervisor (Fiscal) E gerente => 1 item de ranking
-  const dadosFelipe = { analises: [ {responsavel_ticket:'Ana',equipe:'Fiscal',nota:10,tempo_resolucao_horas:'3.0'},{responsavel_ticket:'Ana',equipe:'Fiscal',nota:10,tempo_resolucao_horas:'3.0'},{responsavel_ticket:'Ana',equipe:'Fiscal',nota:10,tempo_resolucao_horas:'3.0'} ], hist: [], mapa: [ {nome_normalizado:'felipe',papel:'supervisor',equipe:'Fiscal',webhook_url:'http://w/f',ativo:'S'}, {nome_normalizado:'felipe',papel:'gerente',equipe:'',webhook_url:'http://w/f',ativo:'S'} ] };
+  const wes = r.find(x => x.json.destinatario.indexOf('wesley') === 0);
+  const tad = r.find(x => x.json.destinatario.indexOf('tadeu') === 0);
+  const ger = r.find(x => x.json.destinatario.indexOf('felipe') === 0);
+  check('rankings: supervisor Verde NÃO vê analista da Azul (isolamento por equipe)', wes && wes.json.content.includes('Ana') && !wes.json.content.includes('Victor'));
+  check('rankings: supervisor Azul vê só sua equipe', tad && tad.json.content.includes('Victor') && !tad.json.content.includes('Ana'));
+  check('rankings: gerência vê o global (Ana e Victor)', ger && ger.json.content.includes('Ana') && ger.json.content.includes('Victor'));
+  check('rankings: gerência usa chave ::geral', ger && /::geral$/.test(ger.json.destinatario));
+  const notaSec = wes.json.content.split('__TOP 10 — Produtividade__')[0];
+  check('rankings: nota respeita min 3 (Ana sim, Bob não)', notaSec.includes('Ana') && !notaSec.includes('Bob'));
+  check('rankings: produtividade não filtra por min (Bob aparece)', wes.json.content.includes('Bob'));
+
+  // felipe acumula supervisor de 2 equipes + gerente => chaves compostas distintas (sem colisão)
+  const dadosFelipe = { analises: [
+    mkT('Ana', 'Equipe Amarela', 10), mkT('Ana', 'Equipe Amarela', 10), mkT('Ana', 'Equipe Amarela', 10)
+  ], hist: [], mapa: [
+    { nome_normalizado: 'felipe', papel: 'supervisor', equipe: 'Equipe Amarela', webhook_url: 'http://w/f', ativo: 'S' },
+    { nome_normalizado: 'felipe', papel: 'supervisor', equipe: 'Receptivo Automatiza', webhook_url: 'http://w/f', ativo: 'S' },
+    { nome_normalizado: 'felipe', papel: 'gerente', equipe: '', webhook_url: 'http://w/f', ativo: 'S' }
+  ] };
   const rF = runCode(cr.parameters.jsCode, ['$'], [() => ({ first: () => ({ json: dadosFelipe }), all: () => [{ json: dadosFelipe }] })]);
-  check('rankings: dedup destinatario (felipe 1 item)', rF.filter(x => x.json.destinatario === 'felipe').length === 1);
+  const chaves = new Set(rF.map(x => x.json.destinatario));
+  check('rankings: chaves compostas únicas (sem colisão de idempotência)', chaves.size === rF.length);
+  check('rankings: felipe recebe ::geral + ::equipe amarela (Receptivo sem tickets não gera)', chaves.has('felipe::geral') && chaves.has('felipe::equipe amarela') && chaves.size === 2);
 }
 
 // Task 6

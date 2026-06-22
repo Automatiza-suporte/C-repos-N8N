@@ -145,51 +145,72 @@ codeNode('calcular rankings', [-1000, -100], HELPERS + ROUTING +
 const mapa = dados.mapa;
 const MIN_TICKETS = 3;
 
-const por = {};
-for (const t of dados.analises) {
-  const k = norm(t.responsavel_ticket); if (!k) continue;
-  if (!por[k]) por[k] = { nome: String(t.responsavel_ticket).trim(), qtd: 0, somaNota: 0, nNota: 0, somaTempo: 0, nTempo: 0 };
-  const g = por[k]; g.qtd++;
+function novoAgg(nome) { return { nome: nome, qtd: 0, somaNota: 0, nNota: 0, somaTempo: 0, nTempo: 0 }; }
+function acumular(g, t) {
+  g.qtd++;
   const nt = num(t.nota); if (nt !== null) { g.somaNota += nt; g.nNota++; }
   const tp = num(t.tempo_resolucao_horas); if (tp !== null) { g.somaTempo += tp; g.nTempo++; }
 }
-const arr = Object.values(por).map(g => ({
-  nome: g.nome, qtd: g.qtd,
-  nota_media: g.nNota ? g.somaNota / g.nNota : 0,
-  tempo_medio: g.nTempo ? g.somaTempo / g.nTempo : null
-}));
+function finalizar(mapAgg) {
+  return Object.values(mapAgg).map(g => ({
+    nome: g.nome, qtd: g.qtd,
+    nota_media: g.nNota ? g.somaNota / g.nNota : 0,
+    tempo_medio: g.nTempo ? g.somaTempo / g.nTempo : null
+  }));
+}
+
+// agrega global (todas as equipes) e por equipe
+const global = {};
+const porEquipe = {};
+for (const t of dados.analises) {
+  const k = norm(t.responsavel_ticket); if (!k) continue;
+  if (!global[k]) global[k] = novoAgg(String(t.responsavel_ticket).trim());
+  acumular(global[k], t);
+  const ek = norm(t.equipe);
+  if (!porEquipe[ek]) porEquipe[ek] = { equipe: String(t.equipe == null ? '' : t.equipe).trim(), analistas: {} };
+  if (!porEquipe[ek].analistas[k]) porEquipe[ek].analistas[k] = novoAgg(String(t.responsavel_ticket).trim());
+  acumular(porEquipe[ek].analistas[k], t);
+}
 
 function top(lista, fmt) { return lista.slice(0, 10).map((x, i) => (i + 1) + '. ' + fmt(x)).join('\\n') || '(sem dados)'; }
+function montarRanking(titulo, arr) {
+  const topNota = arr.filter(x => x.qtd >= MIN_TICKETS).sort((a, b) => b.nota_media - a.nota_media);
+  const topProd = arr.slice().sort((a, b) => b.qtd - a.qtd);
+  const topTempo = arr.filter(x => x.tempo_medio !== null).sort((a, b) => a.tempo_medio - b.tempo_medio);
+  const topGeral = arr.filter(x => x.qtd >= MIN_TICKETS)
+    .map(x => ({ nome: x.nome, score: x.nota_media + Math.min(x.qtd, 20) / 20 }))
+    .sort((a, b) => b.score - a.score);
+  return [
+    titulo, '',
+    '__TOP 10 — Maiores notas__ (mín. ' + MIN_TICKETS + ' tickets)',
+    top(topNota, x => x.nome + ' — ' + x.nota_media.toFixed(2)), '',
+    '__TOP 10 — Produtividade__',
+    top(topProd, x => x.nome + ' — ' + x.qtd + ' tickets'), '',
+    '__TOP 10 — Menor tempo médio__',
+    top(topTempo, x => x.nome + ' — ' + x.tempo_medio.toFixed(2) + 'h'), '',
+    '__TOP 10 — Melhores atendentes__',
+    top(topGeral, x => x.nome)
+  ].join('\\n');
+}
 
-const topNota = arr.filter(x => x.qtd >= MIN_TICKETS).sort((a, b) => b.nota_media - a.nota_media);
-const topProd = arr.slice().sort((a, b) => b.qtd - a.qtd);
-const topTempo = arr.filter(x => x.tempo_medio !== null).sort((a, b) => a.tempo_medio - b.tempo_medio);
-const topGeral = arr.filter(x => x.qtd >= MIN_TICKETS)
-  .map(x => ({ nome: x.nome, score: x.nota_media + Math.min(x.qtd, 20) / 20 }))
-  .sort((a, b) => b.score - a.score);
-
-const content = [
-  '**🏆 Ranking diário**',
-  '',
-  '__TOP 10 — Maiores notas__ (mín. ' + MIN_TICKETS + ' tickets)',
-  top(topNota, x => x.nome + ' — ' + x.nota_media.toFixed(2)),
-  '',
-  '__TOP 10 — Produtividade__',
-  top(topProd, x => x.nome + ' — ' + x.qtd + ' tickets'),
-  '',
-  '__TOP 10 — Menor tempo médio__',
-  top(topTempo, x => x.nome + ' — ' + x.tempo_medio.toFixed(2) + 'h'),
-  '',
-  '__TOP 10 — Melhores atendentes__',
-  top(topGeral, x => x.nome)
-].join('\\n');
-
-function dedupDest(arr){ const v=new Set(); const o=[]; for(const d of arr){ if(v.has(d.destinatario)) continue; v.add(d.destinatario); o.push(d);} return o; }
-const destinos = dedupDest([].concat(
-  ativos().filter(m => m.papel === 'supervisor').map(m => ({ destinatario: m.nome_normalizado, webhook_url: m.webhook_url })),
-  gerencia()
-));
-return destinos.map(d => ({ json: { tipo: 'ranking', destinatario: d.destinatario, webhook_url: d.webhook_url, content } }));`);
+const saida = [];
+// Gerência: ranking GLOBAL das 7 equipes
+const contentGlobal = montarRanking('**🏆 Ranking diário — Geral (todas as equipes)**', finalizar(global));
+for (const g of gerencia()) {
+  saida.push({ json: { tipo: 'ranking', destinatario: g.destinatario + '::geral', webhook_url: g.webhook_url, content: contentGlobal } });
+}
+// Supervisores: ranking APENAS da própria equipe (não vê analistas de outras equipes)
+const vistos = new Set();
+for (const ek of Object.keys(porEquipe)) {
+  const teamObj = porEquipe[ek];
+  const content = montarRanking('**🏆 Ranking diário — ' + teamObj.equipe + '**', finalizar(teamObj.analistas));
+  for (const s of supervisoresEquipe(teamObj.equipe)) {
+    const chave = s.destinatario + '::' + ek;
+    if (vistos.has(chave)) continue; vistos.add(chave);
+    saida.push({ json: { tipo: 'ranking', destinatario: chave, webhook_url: s.webhook_url, content } });
+  }
+}
+return saida;`);
 
 // Task 6: detectar alertas
 codeNode('detectar alertas', [-1000, 100], HELPERS + ROUTING +
