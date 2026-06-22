@@ -64,7 +64,8 @@ if (ms) {
 // Task 5
 const chatAud = byName['OpenAI Chat Auditor'];
 const aud = byName['Auditor IA'];
-check('OpenAI Chat Auditor é gpt-4.1', chatAud && chatAud.type === '@n8n/n8n-nodes-langchain.lmChatOpenAi' && JSON.stringify(chatAud.parameters.model).includes('gpt-4.1') && !JSON.stringify(chatAud.parameters.model).includes('mini'));
+check('OpenAI Chat Auditor é gpt-4.1-mini', chatAud && chatAud.type === '@n8n/n8n-nodes-langchain.lmChatOpenAi' && JSON.stringify(chatAud.parameters.model).includes('gpt-4.1-mini'));
+check('prompt do Auditor fixa escala de confianca 0 a 100', byName['Auditor IA'] && byName['Auditor IA'].parameters.text.includes('0 a 100'));
 check('Auditor IA é agent', aud && aud.type === '@n8n/n8n-nodes-langchain.agent');
 check('Auditor IA carrega a rubrica do Analista', aud && aud.parameters.text.includes('analista especialista em qualidade'));
 check('Auditor IA tem meta-tarefa de auditoria', aud && /AUDITOR/.test(aud.parameters.text));

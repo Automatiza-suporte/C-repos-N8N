@@ -105,7 +105,7 @@ return items.map(item => {
 
 // === Task 5: Auditor IA ===
 add({
-  parameters: { model: { __rl: true, value: 'gpt-4.1', mode: 'list', cachedResultName: 'gpt-4.1' }, options: {} },
+  parameters: { model: { __rl: true, value: 'gpt-4.1-mini', mode: 'list', cachedResultName: 'gpt-4.1-mini' }, options: {} },
   type: '@n8n/n8n-nodes-langchain.lmChatOpenAi', typeVersion: 1.3, position: [-660, 220],
   id: 'sup-chat-auditor', name: 'OpenAI Chat Auditor',
   credentials: { openAiApi: { id: '2Vtd23TybQm9YpmU', name: 'OpenAI account' } }
@@ -126,10 +126,11 @@ REGRAS DE AUDITORIA:
 - "necessita_reprocessamento": true quando o erro for grave o suficiente para refazer a análise.
 - Se a análise estiver correta: analise_correta=true e os campos de correção em null/false.
 
+O campo "confianca" é um inteiro de 0 a 100 (quão confiante você está de que a análise do Analista está correta) — use SEMPRE essa escala de 0 a 100, nunca 0 a 10.
 Retorne SOMENTE JSON válido, sem texto extra, no formato:
 {
   "analise_correta": true,
-  "confianca": 0,
+  "confianca": 85,
   "necessita_reprocessamento": false,
   "severidade": "leve",
   "motivo": "",
@@ -254,7 +255,7 @@ codeNode('registrar ok', [80, -240], TO_MYSQL_DT + '// ---fim helpers---\n' + MY
   const j = item.json;
   const a = j._auditoria || {};
   const ORIG_NOTA = j.nota != null ? Number(j.nota) : null;
-  const MODELO = 'gpt-4.1';
+  const MODELO = 'gpt-4.1-mini';
   const TENTATIVA = 0;
 ${INSERT_AUDITORIA}}
 connection.end();
@@ -266,7 +267,7 @@ codeNode('corrigir', [80, 0], TO_MYSQL_DT + '// ---fim helpers---\n' + MYSQL +
   const j = item.json;
   const a = j._auditoria || {};
   const ORIG_NOTA = j.nota != null ? Number(j.nota) : null;
-  const MODELO = 'gpt-4.1';
+  const MODELO = 'gpt-4.1-mini';
   const TENTATIVA = 0;
 
   await new Promise((resolve, reject) => {
@@ -291,7 +292,7 @@ codeNode('registrar erro', [80, 240], TO_MYSQL_DT + '// ---fim helpers---\n' + M
   if (j._auditoria) j._auditoria.acao = 'erro';
   const a = j._auditoria || {};
   const ORIG_NOTA = j.nota != null ? Number(j.nota) : null;
-  const MODELO = 'gpt-4.1';
+  const MODELO = 'gpt-4.1-mini';
   const TENTATIVA = 0;
 ${INSERT_AUDITORIA}}
 connection.end();
@@ -376,7 +377,7 @@ for (let k = 0; k < entrada.length; k++) {
   if (!base) base = ((fontes[k] || {}).json) || j;
   const a = base._auditoria || {};
   const ORIG_NOTA = base.nota != null ? Number(base.nota) : null;
-  const MODELO = 'gpt-4.1';
+  const MODELO = 'gpt-4.1-mini';
   const TENTATIVA = 1;
 
   if (novo) {
