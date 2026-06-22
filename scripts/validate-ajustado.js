@@ -72,6 +72,14 @@ check('HTTP Request (Deepgram) preservado', preservado('HTTP Request'));
 check('Buscar Detalhe Ticket preservado', preservado('Buscar Detalhe Ticket'));
 check('credenciais OpenAI preservadas', JSON.stringify(byName['OpenAI Chat Model'].credentials) === JSON.stringify(srcByName['OpenAI Chat Model'].credentials));
 
+// Resiliência: áudio que falha no download/transcrição não derruba o ticket
+function resiliente(nome) {
+  const n = byName[nome];
+  return n && n.onError === 'continueRegularOutput' && n.retryOnFail === true;
+}
+check('baixar audio é resiliente (onError continue + retry)', resiliente('baixar audio'));
+check('HTTP Request (Deepgram) é resiliente (onError continue + retry)', resiliente('HTTP Request'));
+
 // Task 6 — conexões
 const C = out.connections;
 function liga(de, para, idx) {

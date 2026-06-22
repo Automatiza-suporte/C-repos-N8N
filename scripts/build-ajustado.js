@@ -203,6 +203,19 @@ conn['Preparar dados para IA'] = { main: [[{ node: 'Felipe Junior', type: 'main'
 // Code in JavaScript -> Buscar Detalhe Ticket, Start/ultimo id e OpenAI Chat Model
 // permanecem como na fonte (não sobrescritos).
 
+// Resiliência: um áudio que não baixa ou não transcreve NÃO pode derrubar o ticket inteiro.
+// (Mantém os parameters de produção intactos; só ajusta o tratamento de erro de nível de nó.)
+// - retryOnFail: reabsorve falhas transitórias de rede/servidor;
+// - onError continueRegularOutput: o item problemático segue sem binário/transcrição,
+//   e 'agrupar transcricoes' o converte em '(transcrição indisponível)'.
+for (const nome of ['baixar audio', 'HTTP Request']) {
+  const n = node(nome);
+  n.onError = 'continueRegularOutput';
+  n.retryOnFail = true;
+  n.maxTries = 3;
+  n.waitBetweenTries = 2000;
+}
+
 // Task 5 — Preparar dados para IA: pass-through por ticket (já vem combinado)
 const prep = node('Preparar dados para IA');
 delete prep.parameters.mode; // volta ao padrão runOnceForAllItems
