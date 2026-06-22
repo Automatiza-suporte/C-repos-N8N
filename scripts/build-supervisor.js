@@ -47,7 +47,7 @@ codeNode('buscar análises', [-1020, 0], MYSQL +
 const rows = await new Promise((resolve, reject) => {
   connection.query(
     \`SELECT * FROM ticket_analise_ia
-     WHERE DATE(data_analise) = CURDATE() - INTERVAL 1 DAY
+     WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY
        AND LOWER(TRIM(equipe)) IN (?)
        AND ticket_id NOT IN (
          SELECT ticket_id FROM ticket_auditoria_ia WHERE DATE(data_auditoria) = CURDATE()
