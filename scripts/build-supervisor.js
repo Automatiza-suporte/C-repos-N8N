@@ -208,6 +208,21 @@ return $input.all().map((item, i) => {
 
 // === Task 7: Switch + ramos ===
 
+// Helper puro: converte datetime ISO (ex.: '2026-06-22T14:52:05.000Z', como o driver
+// MySQL devolve) para o formato aceito por coluna datetime ('YYYY-MM-DD HH:MM:SS').
+// Preserva o valor literal (sem conversão de fuso); retorna null se vazio/inválido.
+const TO_MYSQL_DT =
+`function toMysqlDateTime(v){
+  if (v == null || v === '') return null;
+  if (v instanceof Date) { return isNaN(v.getTime()) ? null : v.toISOString().slice(0, 19).replace('T', ' '); }
+  const s = String(v);
+  const m = s.match(/^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2}:\\d{2})/);
+  if (m) return m[1] + ' ' + m[2];
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 19).replace('T', ' ');
+}
+`;
+
 // Helper: SQL de INSERT na auditoria (DRY)
 const INSERT_AUDITORIA =
 `  await new Promise((resolve, reject) => {
@@ -226,7 +241,7 @@ const INSERT_AUDITORIA =
         a.falha_inexistente ? 'S' : 'N',
         a.motivo || '', j.motivo_heuristica || '',
         ORIG_NOTA, a.nota_corrigida, j.classificacao_ticket || null, a.classificacao_corrigida,
-        MODELO, TENTATIVA, j.data_analise || null
+        MODELO, TENTATIVA, toMysqlDateTime(j.data_analise)
       ],
       (err, results) => err ? reject(err) : resolve(results)
     );
@@ -234,7 +249,7 @@ const INSERT_AUDITORIA =
 `;
 
 // registrar ok
-codeNode('registrar ok', [80, -240], MYSQL +
+codeNode('registrar ok', [80, -240], TO_MYSQL_DT + '// ---fim helpers---\n' + MYSQL +
 `for (const item of items) {
   const j = item.json;
   const a = j._auditoria || {};
@@ -246,7 +261,7 @@ connection.end();
 return items;`);
 
 // corrigir (UPDATE + auditoria)
-codeNode('corrigir', [80, 0], MYSQL +
+codeNode('corrigir', [80, 0], TO_MYSQL_DT + '// ---fim helpers---\n' + MYSQL +
 `for (const item of items) {
   const j = item.json;
   const a = j._auditoria || {};
@@ -270,7 +285,7 @@ connection.end();
 return items;`);
 
 // registrar erro
-codeNode('registrar erro', [80, 240], MYSQL +
+codeNode('registrar erro', [80, 240], TO_MYSQL_DT + '// ---fim helpers---\n' + MYSQL +
 `for (const item of items) {
   const j = item.json;
   if (j._auditoria) j._auditoria.acao = 'erro';
@@ -342,7 +357,7 @@ add({
 });
 
 // aplicar reprocessamento (UPDATE com nova análise + auditoria)
-codeNode('aplicar reprocessamento', [560, 480], MYSQL +
+codeNode('aplicar reprocessamento', [560, 480], TO_MYSQL_DT + '// ---fim helpers---\n' + MYSQL +
 `function parseIA(texto) {
   const s = String(texto);
   const i = s.indexOf('{'), e = s.lastIndexOf('}');
@@ -403,7 +418,7 @@ for (let k = 0; k < entrada.length; k++) {
         a.necessita_reprocessamento ? 'S' : 'N', a.falha_inexistente ? 'S' : 'N',
         a.motivo || '', jx.motivo_heuristica || '',
         ORIG_NOTA2, a.nota_corrigida, jx.classificacao_ticket || null, a.classificacao_corrigida,
-        MODELO, TENTATIVA, jx.data_analise || null ],
+        MODELO, TENTATIVA, toMysqlDateTime(jx.data_analise) ],
       (err, results) => err ? reject(err) : resolve(results)
     );
   });

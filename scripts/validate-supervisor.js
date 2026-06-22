@@ -182,5 +182,23 @@ for (const n of out.nodes.filter(x => x.type === 'n8n-nodes-base.code')) {
   check('compila sem erro de sintaxe: ' + n.name + (ok ? '' : ' :: ' + msg), ok);
 }
 
+// data_analise_original: converte datetime ISO -> formato MySQL (evita ER_TRUNCATED_WRONG_VALUE)
+const nosInsert = ['registrar ok', 'corrigir', 'registrar erro', 'aplicar reprocessamento'];
+for (const nm of nosInsert) {
+  const n = byName[nm];
+  check(nm + ': usa toMysqlDateTime no data_analise_original', n && n.parameters.jsCode.includes('toMysqlDateTime('));
+  check(nm + ': não insere data_analise cru', n && !/data_analise\s*\|\|\s*null/.test(n.parameters.jsCode));
+}
+// fixture da conversão (extrai a função pura antes do marcador)
+const ro = byName['registrar ok'];
+if (ro) {
+  const helpers = ro.parameters.jsCode.split('// ---fim helpers---')[0];
+  const conv = new Function(helpers + '\n;return toMysqlDateTime(arguments[0]);');
+  check('toMysqlDateTime: ISO Z -> YYYY-MM-DD HH:MM:SS', conv('2026-06-22T14:52:05.000Z') === '2026-06-22 14:52:05');
+  check('toMysqlDateTime: já no formato MySQL é preservado', conv('2026-06-21 11:04:52') === '2026-06-21 11:04:52');
+  check('toMysqlDateTime: vazio/nulo -> null', conv(null) === null && conv('') === null);
+  check('toMysqlDateTime: lixo -> null', conv('sem data') === null);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
