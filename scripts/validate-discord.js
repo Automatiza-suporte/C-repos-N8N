@@ -34,6 +34,9 @@ check('carregar dados lê D-1 + 7 equipes', cd && cd.parameters.jsCode.includes(
 check('carregar dados monta hist 7 dias', cd && cd.parameters.jsCode.includes('INTERVAL 7 DAY') && cd.parameters.jsCode.includes('qtd_risco_alto') && cd.parameters.jsCode.includes('qtd_sent_neg'));
 check('carregar dados lê colaborador_discord', cd && cd.parameters.jsCode.includes('colaborador_discord'));
 check('carregar dados agrupa pela equipe do responsável (equipe_responsavel + fallback)', cd && cd.parameters.jsCode.includes("COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)"));
+check('carregar dados traz data_abertura/finalizacao p/ horas úteis', cd && cd.parameters.jsCode.includes('DATE_FORMAT(data_abertura') && cd.parameters.jsCode.includes('DATE_FORMAT(data_finalizacao'));
+check('agregar analistas usa horas úteis no tempo médio', byName['agregar analistas'] && byName['agregar analistas'].parameters.jsCode.includes('horasUteis(t.data_abertura'));
+check('calcular rankings usa horas úteis no tempo médio', byName['calcular rankings'] && byName['calcular rankings'].parameters.jsCode.includes('horasUteis(t.data_abertura'));
 check('carregar dados retorna analises/hist/mapa', cd && cd.parameters.jsCode.includes('analises') && cd.parameters.jsCode.includes('hist') && cd.parameters.jsCode.includes('mapa'));
 
 // Task 4
@@ -224,6 +227,13 @@ if (pe) {
   const chunkTest = new Function(helperOnly + '\n;return chunk2000(arguments[0]);');
   check('chunk2000: <=2000 → 1 parte', chunkTest('a'.repeat(1500)).length === 1);
   check('chunk2000: >2000 → >=2 partes', chunkTest('a'.repeat(4500)).length >= 2);
+  // horas úteis (Seg–Sex 08–18)
+  const hu = new Function(helperOnly + '\n;return horasUteis(arguments[0], arguments[1]);');
+  check('horasUteis: mesmo dia 09→12 = 3h', hu('2026-06-22 09:00:00', '2026-06-22 12:00:00') === 3);
+  check('horasUteis: pula fim de semana (sex 15:40 → seg 08:21 ≈ 2.69h)', Math.abs(hu('2026-06-19 15:40:11', '2026-06-22 08:21:23') - 2.69) < 0.05);
+  check('horasUteis: sábado inteiro = 0h', hu('2026-06-20 09:00:00', '2026-06-20 17:00:00') === 0);
+  check('horasUteis: fora da janela (06→07) = 0h', hu('2026-06-22 06:00:00', '2026-06-22 07:00:00') === 0);
+  check('horasUteis: nulo/invertido → null', hu(null, '2026-06-22 12:00:00') === null && hu('2026-06-22 12:00:00', '2026-06-22 09:00:00') === null);
 }
 // Fix A: testa decidirRegistros via split do marcador
 if (re) {

@@ -8,6 +8,35 @@ const MYSQL = "const mysql = require('mysql');\nconst connection = mysql.createC
 const HELPERS = `
 function norm(s){ return String(s == null ? '' : s).trim().toLowerCase().replace(/\\s+/g, ' '); }
 function num(x){ const n = Number(x); return Number.isFinite(n) ? n : null; }
+function horasUteis(ini, fim){
+  // horas úteis Seg–Sex 08:00–18:00 entre dois timestamps 'YYYY-MM-DD HH:MM:SS'
+  // (trata os valores como horário local de parede; sem conversão de fuso)
+  function parse(s){
+    if (s == null) return null;
+    const m = String(s).match(/(\\d{4})-(\\d{2})-(\\d{2})[T ](\\d{2}):(\\d{2}):(\\d{2})/);
+    if (!m) return null;
+    return new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +m[6]);
+  }
+  const a = parse(ini), b = parse(fim);
+  if (!a || !b || b <= a) return null;
+  const H1 = 8, H2 = 18;
+  let total = 0, guard = 0;
+  let cur = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+  const fimMs = b.getTime();
+  while (cur.getTime() <= fimMs && guard < 4000) {
+    guard++;
+    const dow = cur.getDay();
+    if (dow >= 1 && dow <= 5) {
+      const ws = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), H1).getTime();
+      const we = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), H2).getTime();
+      const from = Math.max(a.getTime(), ws);
+      const to = Math.min(fimMs, we);
+      if (to > from) total += (to - from);
+    }
+    cur = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 1);
+  }
+  return Math.round((total / 3600000) * 100) / 100;
+}
 function chunk2000(texto){
   const s = String(texto == null ? '' : texto);
   if (s.length <= 2000) return [s];
@@ -72,7 +101,9 @@ function q(sql, params) {
 
 const analises = await q(
   \`SELECT ticket_id, TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)) AS equipe, responsavel_ticket, nota, sentimento_cliente, risco_cancelamento,
-          qualidade_atendimento, tempo_resolucao_horas, classificacao_ticket, falhas
+          qualidade_atendimento, classificacao_ticket, falhas,
+          DATE_FORMAT(data_abertura, '%Y-%m-%d %H:%i:%s') AS data_abertura,
+          DATE_FORMAT(data_finalizacao, '%Y-%m-%d %H:%i:%s') AS data_finalizacao
    FROM ticket_analise_ia
    WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY
      AND LOWER(TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe))) IN (?)\`,
@@ -118,7 +149,7 @@ for (const t of dados.analises) {
   if (!g.equipes.includes(String(t.equipe).trim())) g.equipes.push(String(t.equipe).trim());
   const nt = num(t.nota); if (nt !== null) { g.somaNota += nt; g.nNota++; }
   const s = norm(t.sentimento_cliente); if (g.sent[s] !== undefined) g.sent[s]++;
-  const tempo = num(t.tempo_resolucao_horas); if (tempo !== null) { g.somaTempo += tempo; g.nTempo++; }
+  const tempo = horasUteis(t.data_abertura, t.data_finalizacao); if (tempo !== null) { g.somaTempo += tempo; g.nTempo++; }
   if (norm(t.risco_cancelamento) === 'alto') g.risco_alto++;
   const ql = norm(t.qualidade_atendimento); if (g.qualidade[ql] !== undefined) g.qualidade[ql]++;
   const f = String(t.falhas == null ? '' : t.falhas).trim();
@@ -149,7 +180,7 @@ function novoAgg(nome) { return { nome: nome, qtd: 0, somaNota: 0, nNota: 0, som
 function acumular(g, t) {
   g.qtd++;
   const nt = num(t.nota); if (nt !== null) { g.somaNota += nt; g.nNota++; }
-  const tp = num(t.tempo_resolucao_horas); if (tp !== null) { g.somaTempo += tp; g.nTempo++; }
+  const tp = horasUteis(t.data_abertura, t.data_finalizacao); if (tp !== null) { g.somaTempo += tp; g.nTempo++; }
 }
 function finalizar(mapAgg) {
   return Object.values(mapAgg).map(g => ({
