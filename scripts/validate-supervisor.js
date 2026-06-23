@@ -23,9 +23,10 @@ check('nó Start (scheduleTrigger) existe', byName['Start'] && byName['Start'].t
 const ba = byName['buscar análises'];
 check('buscar análises existe (Code)', !!ba && ba.type === 'n8n-nodes-base.code');
 check('buscar análises filtra dia anterior por data_finalizacao (alinha B1/B2)', ba && ba.parameters.jsCode.includes('DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY'));
-check('buscar análises filtra 7 equipes (LOWER TRIM IN)', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe)) IN') && ba.parameters.jsCode.includes('Receptivo Automatiza') && !ba.parameters.jsCode.includes('Academia Automatiza') && !ba.parameters.jsCode.includes('CSM Multifarma'));
+check('buscar análises filtra 7 equipes pelo time do responsável (equipe_responsavel + fallback)', ba && ba.parameters.jsCode.includes("COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)") && ba.parameters.jsCode.includes('Receptivo Automatiza') && !ba.parameters.jsCode.includes('Academia Automatiza') && !ba.parameters.jsCode.includes('CSM Multifarma'));
 check('buscar análises idempotente (NOT IN auditoria)', ba && ba.parameters.jsCode.includes('NOT IN') && ba.parameters.jsCode.includes('ticket_auditoria_ia'));
-check('buscar análises filtra case-insensitive', ba && ba.parameters.jsCode.includes('LOWER(TRIM(equipe))') && ba.parameters.jsCode.includes('toLowerCase'));
+check('buscar análises filtra case-insensitive', ba && ba.parameters.jsCode.includes('LOWER(TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel)') && ba.parameters.jsCode.includes('toLowerCase'));
+check('auditoria registra a equipe do responsável (equipe_responsavel)', byName['registrar ok'] && byName['registrar ok'].parameters.jsCode.includes('equipe_responsavel'));
 
 // Task 4 — estrutura
 const ms = byName['marcar suspeitos'];

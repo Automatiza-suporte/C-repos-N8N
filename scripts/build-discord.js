@@ -71,24 +71,24 @@ function q(sql, params) {
 }
 
 const analises = await q(
-  \`SELECT ticket_id, equipe, responsavel_ticket, nota, sentimento_cliente, risco_cancelamento,
+  \`SELECT ticket_id, TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)) AS equipe, responsavel_ticket, nota, sentimento_cliente, risco_cancelamento,
           qualidade_atendimento, tempo_resolucao_horas, classificacao_ticket, falhas
    FROM ticket_analise_ia
    WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY
-     AND LOWER(TRIM(equipe)) IN (?)\`,
+     AND LOWER(TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe))) IN (?)\`,
   [equipes]
 );
 
 const hist = await q(
-  \`SELECT TRIM(equipe) AS equipe, DATE(data_finalizacao) AS dia,
+  \`SELECT TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)) AS equipe, DATE(data_finalizacao) AS dia,
           COUNT(*) AS volume,
           AVG(nota) AS nota_media,
           SUM(LOWER(TRIM(risco_cancelamento)) = 'alto') AS qtd_risco_alto,
           SUM(LOWER(TRIM(sentimento_cliente)) = 'negativo') AS qtd_sent_neg
    FROM ticket_analise_ia
    WHERE DATE(data_finalizacao) BETWEEN CURDATE() - INTERVAL 7 DAY AND CURDATE() - INTERVAL 1 DAY
-     AND LOWER(TRIM(equipe)) IN (?)
-   GROUP BY TRIM(equipe), DATE(data_finalizacao)\`,
+     AND LOWER(TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe))) IN (?)
+   GROUP BY TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)), DATE(data_finalizacao)\`,
   [equipes]
 );
 

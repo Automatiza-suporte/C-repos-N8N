@@ -38,6 +38,7 @@ check('carregar dados lê janela 14d', cd && cd.parameters.jsCode.includes('INTE
 check('carregar dados marca dentro7d (7d)', cd && cd.parameters.jsCode.includes('INTERVAL 7 DAY') && cd.parameters.jsCode.includes('dentro7d'));
 check('carregar dados filtra 7 equipes + falhas não vazias', cd && cd.parameters.jsCode.includes('receptivo automatiza') && cd.parameters.jsCode.includes("TRIM(falhas) <> ''"));
 check('carregar dados lê colaborador_discord', cd && cd.parameters.jsCode.includes('colaborador_discord'));
+check('carregar dados agrupa pela equipe do responsável (equipe_responsavel + fallback)', cd && cd.parameters.jsCode.includes("COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)"));
 check('carregar dados retorna tickets/mapa/rodarEquipe', cd && cd.parameters.jsCode.includes('tickets') && cd.parameters.jsCode.includes('mapa') && cd.parameters.jsCode.includes('rodarEquipe'));
 if (cd) {
   const helpers = cd.parameters.jsCode.split('// ---fim helpers---')[0];

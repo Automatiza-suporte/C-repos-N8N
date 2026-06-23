@@ -33,6 +33,7 @@ check('carregar dados existe (Code)', !!cd && cd.type === 'n8n-nodes-base.code')
 check('carregar dados lê D-1 + 7 equipes', cd && cd.parameters.jsCode.includes('CURDATE() - INTERVAL 1 DAY') && cd.parameters.jsCode.includes('Receptivo Automatiza'));
 check('carregar dados monta hist 7 dias', cd && cd.parameters.jsCode.includes('INTERVAL 7 DAY') && cd.parameters.jsCode.includes('qtd_risco_alto') && cd.parameters.jsCode.includes('qtd_sent_neg'));
 check('carregar dados lê colaborador_discord', cd && cd.parameters.jsCode.includes('colaborador_discord'));
+check('carregar dados agrupa pela equipe do responsável (equipe_responsavel + fallback)', cd && cd.parameters.jsCode.includes("COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)"));
 check('carregar dados retorna analises/hist/mapa', cd && cd.parameters.jsCode.includes('analises') && cd.parameters.jsCode.includes('hist') && cd.parameters.jsCode.includes('mapa'));
 
 // Task 4

@@ -48,7 +48,7 @@ const rows = await new Promise((resolve, reject) => {
   connection.query(
     \`SELECT * FROM ticket_analise_ia
      WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY
-       AND LOWER(TRIM(equipe)) IN (?)
+       AND LOWER(TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe))) IN (?)
        AND ticket_id NOT IN (
          SELECT ticket_id FROM ticket_auditoria_ia WHERE DATE(data_auditoria) = CURDATE()
        )\`,
@@ -235,7 +235,7 @@ const INSERT_AUDITORIA =
          modelo_auditor, tentativa_reprocessamento, data_analise_original, data_auditoria)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())\`,
       [
-        j.ticket_id, j.equipe, j.responsavel_ticket || j.responsavel || null,
+        j.ticket_id, (String(j.equipe_responsavel == null ? '' : j.equipe_responsavel).trim() || j.equipe), j.responsavel_ticket || j.responsavel || null,
         a.analise_correta === true ? 'S' : (a.analise_correta === false ? 'N' : null),
         a.confianca, a.severidade, a.acao,
         a.necessita_reprocessamento ? 'S' : 'N',
@@ -414,7 +414,7 @@ for (let k = 0; k < entrada.length; k++) {
          nota_original, nota_corrigida, classificacao_original, classificacao_corrigida,
          modelo_auditor, tentativa_reprocessamento, data_analise_original, data_auditoria)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())\`,
-      [ jx.ticket_id, jx.equipe, jx.responsavel_ticket || jx.responsavel || null,
+      [ jx.ticket_id, (String(jx.equipe_responsavel == null ? '' : jx.equipe_responsavel).trim() || jx.equipe), jx.responsavel_ticket || jx.responsavel || null,
         a.analise_correta === true ? 'S' : (a.analise_correta === false ? 'N' : null), a.confianca, a.severidade, a.acao,
         a.necessita_reprocessamento ? 'S' : 'N', a.falha_inexistente ? 'S' : 'N',
         a.motivo || '', jx.motivo_heuristica || '',

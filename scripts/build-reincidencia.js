@@ -79,11 +79,11 @@ function rodarEquipeFor(d){ return isoWeekNumber(d) % 2 === 0; }
 function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
 
 const tickets = await q(
-  \`SELECT ticket_id, TRIM(equipe) AS equipe, responsavel_ticket, nota, sentimento_cliente, falhas,
+  \`SELECT ticket_id, TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)) AS equipe, responsavel_ticket, nota, sentimento_cliente, falhas,
           (DATE(data_finalizacao) >= CURDATE() - INTERVAL 7 DAY) AS dentro7d
    FROM ticket_analise_ia
    WHERE DATE(data_finalizacao) BETWEEN CURDATE() - INTERVAL 14 DAY AND CURDATE() - INTERVAL 1 DAY
-     AND LOWER(TRIM(equipe)) IN (?)
+     AND LOWER(TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe))) IN (?)
      AND falhas IS NOT NULL AND TRIM(falhas) <> ''\`,
   [equipes]
 );
