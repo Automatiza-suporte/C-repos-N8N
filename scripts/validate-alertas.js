@@ -42,5 +42,64 @@ check('carregar candidatos resolve responsavel_ticket (fallback responsavel)', c
 check('carregar candidatos lê colaborador_discord', cc && cc.parameters.jsCode.includes('colaborador_discord'));
 check('carregar candidatos retorna tickets/mapa', cc && cc.parameters.jsCode.includes('tickets') && cc.parameters.jsCode.includes('mapa'));
 
+// Task 3 — montar alertas
+const ma = byName['montar alertas'];
+check('montar alertas existe (Code)', !!ma && ma.type === 'n8n-nodes-base.code');
+if (ma) {
+  const helpers = ma.parameters.jsCode.split('// ---fim helpers---')[0];
+  const montar = new Function(helpers + '\n;return montarAlertas(arguments[0], arguments[1]);');
+  const mapa = [
+    { nome_normalizado: 'ana', papel: 'analista', equipe: 'Fiscal', webhook_url: 'http://w/ana', ativo: 'S' },
+    { nome_normalizado: 'sup', papel: 'supervisor', equipe: 'Fiscal', webhook_url: 'http://w/sup', ativo: 'S' }
+  ];
+  const base = { ticket_id: 100, responsavel: 'ana', equipe: 'Fiscal', cliente_filial: 'Matriz', resumo: 'r', falhas: 'f', data_finalizacao: '2026-07-02 10:00:00' };
+  const mk = (o) => Object.assign({}, base, o);
+
+  // sentimento negativo => 1 motivo, 2 destinos (analista + supervisor)
+  const r1 = montar([mk({ sentimento_cliente: 'negativo', risco_cancelamento: 'baixo', nota: 9, qualidade_atendimento: 'boa' })], mapa);
+  check('negativo: 2 itens (analista+supervisor)', r1.length === 2);
+  check('negativo: destinatarios ticket::papel', r1.some(x => x.destinatario === '100::analista') && r1.some(x => x.destinatario === '100::supervisor'));
+  check('negativo: motivo "Sentimento negativo"', r1[0].content.includes('Sentimento negativo'));
+  check('negativo: data_ref = data da finalizacao', r1[0].data_ref === '2026-07-02');
+  check('conteudo tem ticket/responsavel/filial/resumo/falha', r1[0].content.includes('Ticket #100') && r1[0].content.includes('Responsável: ana') && r1[0].content.includes('Filial: Matriz') && r1[0].content.includes('Resumo: r') && r1[0].content.includes('Falha detectada: f'));
+
+  // risco alto (sentimento neutro, nota alta) => alerta por risco
+  const r2 = montar([mk({ sentimento_cliente: 'neutro', risco_cancelamento: 'alto', nota: 8, qualidade_atendimento: 'boa' })], mapa);
+  check('risco alto: alerta com motivo de risco', r2.length === 2 && r2[0].content.includes('Risco de cancelamento (alto)'));
+
+  // nota 6 + qualidade regular => alerta; nota 6 + qualidade boa => NÃO
+  const r3 = montar([mk({ sentimento_cliente: 'positivo', risco_cancelamento: 'baixo', nota: 6, qualidade_atendimento: 'regular' })], mapa);
+  check('nota6+regular: alerta', r3.length === 2 && r3[0].content.includes('Nota 6/10 — qualidade regular'));
+  const r4 = montar([mk({ sentimento_cliente: 'positivo', risco_cancelamento: 'baixo', nota: 6, qualidade_atendimento: 'boa' })], mapa);
+  check('nota6+boa: NÃO alerta', r4.length === 0);
+
+  // nota 4 + ruim => alerta
+  const r5 = montar([mk({ sentimento_cliente: 'neutro', risco_cancelamento: 'baixo', nota: 4, qualidade_atendimento: 'ruim' })], mapa);
+  check('nota4+ruim: alerta', r5.length === 2);
+
+  // nada bate => sem item
+  const r6 = montar([mk({ sentimento_cliente: 'positivo', risco_cancelamento: 'baixo', nota: 10, qualidade_atendimento: 'otima' })], mapa);
+  check('sem criterio: nenhum item', r6.length === 0);
+
+  // analista sem cadastro => só supervisor
+  const r7 = montar([mk({ responsavel: 'fulano_desconhecido', sentimento_cliente: 'negativo', risco_cancelamento: 'baixo', nota: 9, qualidade_atendimento: 'boa' })], mapa);
+  check('analista sem webhook: só supervisor', r7.length === 1 && r7[0].destinatario === '100::supervisor');
+
+  // data_finalizacao inválida => descartado
+  const r8 = montar([mk({ sentimento_cliente: 'negativo', data_finalizacao: null })], mapa);
+  check('data_finalizacao inválida: descartado', r8.length === 0);
+
+  // ticket_id "constructor" => sem crash
+  let semCrash = true; try { montar([mk({ ticket_id: 'constructor', sentimento_cliente: 'negativo' })], mapa); } catch (e) { semCrash = false; }
+  check('ticket_id "constructor" não causa crash', semCrash);
+
+  // ordem dos tickets não altera o conjunto de itens
+  const tA = mk({ ticket_id: 1, sentimento_cliente: 'negativo' });
+  const tB = mk({ ticket_id: 2, risco_cancelamento: 'alto', sentimento_cliente: 'neutro' });
+  const ord1 = montar([tA, tB], mapa).map(x => x.destinatario).sort().join(',');
+  const ord2 = montar([tB, tA], mapa).map(x => x.destinatario).sort().join(',');
+  check('ordem dos tickets não altera resultado', ord1 === ord2);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

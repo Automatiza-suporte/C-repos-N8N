@@ -67,6 +67,62 @@ const mapa = await q("SELECT nome_normalizado, equipe, papel, webhook_url, ativo
 connection.end();
 return [{ json: { tickets, mapa } }];`);
 
+// montar alertas — motivos + destinatários + mensagem (100% determinístico)
+codeNode('montar alertas', [-1000, 0], HELPERS +
+`function motivosDe(t){
+  const motivos = [];
+  if (norm(t.sentimento_cliente) === 'negativo') motivos.push('Sentimento negativo');
+  const risco = norm(t.risco_cancelamento);
+  if (risco === 'medio' || risco === 'alto') motivos.push('Risco de cancelamento (' + risco + ')');
+  const nota = num(t.nota); const qual = norm(t.qualidade_atendimento);
+  if (nota != null && nota <= 6 && (qual === 'ruim' || qual === 'regular')) motivos.push('Nota ' + nota + '/10 — qualidade ' + qual);
+  return motivos;
+}
+function ativos(mapa){ return (mapa || []).filter(m => (m.ativo == null || m.ativo === 'S') && m.webhook_url); }
+function analistaDe(mapa, nome){
+  const r = ativos(mapa).find(m => m.papel === 'analista' && norm(m.nome_normalizado) === norm(nome));
+  return r ? { papel: 'analista', webhook_url: r.webhook_url } : null;
+}
+function supervisoresDe(mapa, equipe){
+  return ativos(mapa).filter(m => m.papel === 'supervisor' && norm(m.equipe) === norm(equipe))
+    .map(m => ({ papel: 'supervisor', webhook_url: m.webhook_url }));
+}
+function montarAlertas(tickets, mapa){
+  const saida = [];
+  for (const t of (tickets || [])) {
+    const motivos = motivosDe(t);
+    if (!motivos.length) continue;
+    const dataRef = String(t.data_finalizacao == null ? '' : t.data_finalizacao).slice(0, 10);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dataRef)) continue;
+    const responsavel = String(t.responsavel == null ? '' : t.responsavel).trim();
+    const filial = String(t.cliente_filial == null ? '' : t.cliente_filial).trim() || 'não informada';
+    const resumo = String(t.resumo == null ? '' : t.resumo).trim() || 'não informado';
+    const falha = String(t.falhas == null ? '' : t.falhas).trim() || 'não informada';
+    const content = [
+      '🚨 Alerta de atendimento — Ticket #' + t.ticket_id,
+      '👤 Responsável: ' + (responsavel || 'não informado'),
+      '🏢 Filial: ' + filial,
+      '⚠️ Motivo: ' + motivos.join('; '),
+      '📝 Resumo: ' + resumo,
+      '❌ Falha detectada: ' + falha
+    ].join('\\n');
+    const destinos = [];
+    const ana = analistaDe(mapa, responsavel);
+    if (ana) destinos.push(ana);
+    for (const s of supervisoresDe(mapa, t.equipe)) destinos.push(s);
+    const vistos = new Set();
+    for (const d of destinos) {
+      const destinatario = String(t.ticket_id) + '::' + d.papel;
+      if (vistos.has(destinatario)) continue; vistos.add(destinatario);
+      saida.push({ tipo: 'alerta_critico', destinatario, data_ref: dataRef, webhook_url: d.webhook_url, content });
+    }
+  }
+  return saida;
+}
+// ---fim helpers---
+const dados = $('carregar candidatos').first().json;
+return montarAlertas(dados.tickets || [], dados.mapa || []).map(j => ({ json: j }));`);
+
 // (demais nós entram nas próximas tasks)
 
 // conexões (completadas na Task 6)
