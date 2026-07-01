@@ -118,6 +118,50 @@
           }
         ]
       ]
+    },
+    "carregar candidatos": {
+      "main": [
+        [
+          {
+            "node": "montar alertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "montar alertas": {
+      "main": [
+        [
+          {
+            "node": "preparar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preparar envio": {
+      "main": [
+        [
+          {
+            "node": "POST Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Discord": {
+      "main": [
+        [
+          {
+            "node": "registrar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "pinData": {},

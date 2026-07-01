@@ -140,5 +140,15 @@ if (re) {
   check('registrar: analista (2 partes ok) registra 1x', r.filter(x => x.destinatario === '100::analista').length === 1);
 }
 
+// Task 6 — conexões
+const C = out.connections;
+function liga(de, para, idx) { const s = C[de] && C[de].main && C[de].main[idx || 0]; return Array.isArray(s) && s.some(x => x.node === para); }
+check('Start -> carregar candidatos', liga('Start', 'carregar candidatos'));
+check('carregar candidatos -> montar alertas', liga('carregar candidatos', 'montar alertas'));
+check('montar alertas -> preparar envio', liga('montar alertas', 'preparar envio'));
+check('preparar envio -> POST Discord', liga('preparar envio', 'POST Discord'));
+check('POST Discord -> registrar envio', liga('POST Discord', 'registrar envio'));
+check('todos destinos existem', (() => { const nomes = new Set(out.nodes.map(n => n.name)); for (const de of Object.keys(C)) for (const t of Object.keys(C[de])) for (const g of C[de][t]) for (const c of (g||[])) if (!nomes.has(c.node)) return false; return true; })());
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

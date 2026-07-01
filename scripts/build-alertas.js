@@ -188,8 +188,12 @@ for (const r of registros) {
 connection.end();
 return $input.all();`);
 
-// conexões (completadas na Task 6)
+// conexões
 connect('Start', 'carregar candidatos');
+connect('carregar candidatos', 'montar alertas');
+connect('montar alertas', 'preparar envio');
+connect('preparar envio', 'POST Discord');
+connect('POST Discord', 'registrar envio');
 
 const wf = {
   name: 'Supervisor IA - Alertas Criticos',
