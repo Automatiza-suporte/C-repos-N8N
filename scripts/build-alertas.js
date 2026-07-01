@@ -81,11 +81,11 @@ codeNode('montar alertas', [-1000, 0], HELPERS +
 function ativos(mapa){ return (mapa || []).filter(m => (m.ativo == null || m.ativo === 'S') && m.webhook_url); }
 function analistaDe(mapa, nome){
   const r = ativos(mapa).find(m => m.papel === 'analista' && norm(m.nome_normalizado) === norm(nome));
-  return r ? { papel: 'analista', webhook_url: r.webhook_url } : null;
+  return r ? { papel: 'analista', destinatarioNome: r.nome_normalizado, webhook_url: r.webhook_url } : null;
 }
 function supervisoresDe(mapa, equipe){
   return ativos(mapa).filter(m => m.papel === 'supervisor' && norm(m.equipe) === norm(equipe))
-    .map(m => ({ papel: 'supervisor', webhook_url: m.webhook_url }));
+    .map(m => ({ papel: 'supervisor', destinatarioNome: m.nome_normalizado, webhook_url: m.webhook_url }));
 }
 function montarAlertas(tickets, mapa){
   const saida = [];
@@ -110,10 +110,11 @@ function montarAlertas(tickets, mapa){
     const ana = analistaDe(mapa, responsavel);
     if (ana) destinos.push(ana);
     for (const s of supervisoresDe(mapa, t.equipe)) destinos.push(s);
-    const vistos = new Set();
+    const vistosWebhook = new Set();
     for (const d of destinos) {
-      const destinatario = String(t.ticket_id) + '::' + d.papel;
-      if (vistos.has(destinatario)) continue; vistos.add(destinatario);
+      if (vistosWebhook.has(d.webhook_url)) continue; // um alerta por canal por ticket
+      vistosWebhook.add(d.webhook_url);
+      const destinatario = String(t.ticket_id) + '::' + d.papel + '::' + d.destinatarioNome;
       saida.push({ tipo: 'alerta_critico', destinatario, data_ref: dataRef, webhook_url: d.webhook_url, content });
     }
   }

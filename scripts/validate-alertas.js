@@ -58,7 +58,7 @@ if (ma) {
   // sentimento negativo => 1 motivo, 2 destinos (analista + supervisor)
   const r1 = montar([mk({ sentimento_cliente: 'negativo', risco_cancelamento: 'baixo', nota: 9, qualidade_atendimento: 'boa' })], mapa);
   check('negativo: 2 itens (analista+supervisor)', r1.length === 2);
-  check('negativo: destinatarios ticket::papel', r1.some(x => x.destinatario === '100::analista') && r1.some(x => x.destinatario === '100::supervisor'));
+  check('negativo: destinatarios ticket::papel::nome', r1.some(x => x.destinatario === '100::analista::ana') && r1.some(x => x.destinatario === '100::supervisor::sup'));
   check('negativo: motivo "Sentimento negativo"', r1[0].content.includes('Sentimento negativo'));
   check('negativo: data_ref = data da finalizacao', r1[0].data_ref === '2026-07-02');
   check('conteudo tem ticket/responsavel/filial/resumo/falha', r1[0].content.includes('Ticket #100') && r1[0].content.includes('Responsável: ana') && r1[0].content.includes('Filial: Matriz') && r1[0].content.includes('Resumo: r') && r1[0].content.includes('Falha detectada: f'));
@@ -83,7 +83,20 @@ if (ma) {
 
   // analista sem cadastro => só supervisor
   const r7 = montar([mk({ responsavel: 'fulano_desconhecido', sentimento_cliente: 'negativo', risco_cancelamento: 'baixo', nota: 9, qualidade_atendimento: 'boa' })], mapa);
-  check('analista sem webhook: só supervisor', r7.length === 1 && r7[0].destinatario === '100::supervisor');
+  check('analista sem webhook: só supervisor', r7.length === 1 && r7[0].destinatario === '100::supervisor::sup');
+
+  // 2 supervisores na mesma equipe => ambos recebem (regressão do bug de colisão ::supervisor)
+  const mapa2sup = [
+    { nome_normalizado: 'ana', papel: 'analista', equipe: 'Fiscal', webhook_url: 'http://w/ana', ativo: 'S' },
+    { nome_normalizado: 'sup1', papel: 'supervisor', equipe: 'Fiscal', webhook_url: 'http://w/sup1', ativo: 'S' },
+    { nome_normalizado: 'sup2', papel: 'supervisor', equipe: 'Fiscal', webhook_url: 'http://w/sup2', ativo: 'S' }
+  ];
+  const rMulti = montar([mk({ sentimento_cliente: 'negativo' })], mapa2sup);
+  check('2 supervisores: ambos recebem (analista + sup1 + sup2)', rMulti.length === 3 && rMulti.some(x => x.destinatario === '100::supervisor::sup1') && rMulti.some(x => x.destinatario === '100::supervisor::sup2'));
+
+  // criterio bate mas mapa vazio => nenhum item (não envia silenciosamente por engano)
+  const rSemMapa = montar([mk({ sentimento_cliente: 'negativo' })], []);
+  check('criterio bate mas mapa vazio => nenhum item', rSemMapa.length === 0);
 
   // data_finalizacao inválida => descartado
   const r8 = montar([mk({ sentimento_cliente: 'negativo', data_finalizacao: null })], mapa);
