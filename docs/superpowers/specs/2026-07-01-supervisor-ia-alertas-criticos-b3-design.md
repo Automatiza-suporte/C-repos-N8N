@@ -73,9 +73,11 @@ Geradores: `scripts/build-alertas.js` + `scripts/validate-alertas.js`.
      - Se analista não cadastrado/sem webhook → **só supervisor** (não perde o crítico).
    - **Chave de idempotência** (montada aqui, aplicada no `preparar envio`):
      `data_ref = DATE(data_finalizacao)`, `tipo='alerta_critico'`,
-     `destinatario = '<ticket_id>::<papel>'`.
-   - Emite 1 item por destinatário resolvido (`webhook_url`, `content`, `data_ref`,
-     `tipo`, `destinatario`). NÃO deduplica nem lê o banco (fica determinístico).
+     `destinatario = '<ticket_id>::<papel>::<nome_normalizado>'` (o nome torna a
+     chave única por pessoa, suportando 2+ supervisores na mesma equipe).
+   - Deduplica os destinos por `webhook_url` dentro do ticket (1 alerta por canal).
+   - Emite 1 item por canal resolvido (`webhook_url`, `content`, `data_ref`,
+     `tipo`, `destinatario`). NÃO consulta o banco (fica determinístico).
 
 4. **preparar envio** (Code, lib `mysql`) — dedup + chunk:
    - Lê chaves já enviadas: `SELECT DATE_FORMAT(data_ref,'%Y-%m-%d'), tipo, destinatario
