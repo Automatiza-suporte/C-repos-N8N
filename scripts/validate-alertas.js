@@ -101,5 +101,21 @@ if (ma) {
   check('ordem dos tickets não altera resultado', ord1 === ord2);
 }
 
+// Task 4 — preparar envio
+const pe = byName['preparar envio'];
+check('preparar envio existe (Code)', !!pe && pe.type === 'n8n-nodes-base.code');
+check('preparar envio consulta discord_envios (alerta_critico)', pe && pe.parameters.jsCode.includes('discord_envios') && pe.parameters.jsCode.includes("tipo = 'alerta_critico'"));
+check('preparar envio normaliza data_ref (DATE_FORMAT)', pe && pe.parameters.jsCode.includes("DATE_FORMAT(data_ref, '%Y-%m-%d')"));
+check('preparar envio trunca 2000 (chunk2000)', pe && pe.parameters.jsCode.includes('chunk2000'));
+if (pe) {
+  const helperOnly = pe.parameters.jsCode.split('// ---fim helpers---')[0];
+  const chunkTest = new Function(helperOnly + '\n;return chunk2000(arguments[0]);');
+  check('chunk2000: <=2000 → 1 parte', chunkTest('a'.repeat(1500)).length === 1);
+  check('chunk2000: >2000 → >=2 partes', chunkTest('a'.repeat(4500)).length >= 2);
+  const keyTest = new Function(helperOnly + '\n;return keyOf(arguments[0], arguments[1], arguments[2]);');
+  check('keyOf: monta data_ref|tipo|destinatario', keyTest('2026-07-02', 'alerta_critico', '100::analista') === '2026-07-02|alerta_critico|100::analista');
+  check('keyOf: aceita Date-string longa (corta em 10)', keyTest('2026-07-02 00:00:00', 'alerta_critico', '100::analista') === '2026-07-02|alerta_critico|100::analista');
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
