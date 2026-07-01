@@ -126,6 +126,10 @@ return montarAlertas(dados.tickets || [], dados.mapa || []).map(j => ({ json: j 
 // preparar envio — idempotência (por ticket/canal, estável) + chunk 2000
 codeNode('preparar envio', [-780, 0], HELPERS +
 `function keyOf(data_ref, tipo, destinatario){ return String(data_ref == null ? '' : data_ref).slice(0,10) + '|' + tipo + '|' + destinatario; }
+function filtrarPendentes(entrada, jaEnviados){
+  const visto = new Set((jaEnviados || []).map(r => keyOf(r.data_ref, r.tipo, r.destinatario)));
+  return (entrada || []).filter(m => !visto.has(keyOf(m.data_ref, m.tipo, m.destinatario)));
+}
 // ---fim helpers---
 ` + MYSQL +
 `const entrada = $input.all().map(i => i.json).filter(x => x && x.webhook_url && x.tipo && x.destinatario && x.data_ref);
@@ -135,11 +139,10 @@ const jaEnviados = await new Promise((resolve, reject) => {
   connection.query("SELECT DATE_FORMAT(data_ref, '%Y-%m-%d') AS data_ref, tipo, destinatario FROM discord_envios WHERE tipo = 'alerta_critico'", (e, r) => e ? reject(e) : resolve(r));
 });
 connection.end();
-const visto = new Set(jaEnviados.map(r => keyOf(r.data_ref, r.tipo, r.destinatario)));
 
+const pendentes = filtrarPendentes(entrada, jaEnviados);
 const saida = [];
-for (const m of entrada) {
-  if (visto.has(keyOf(m.data_ref, m.tipo, m.destinatario))) continue; // idempotência: 1 alerta por ticket/canal
+for (const m of pendentes) {
   const partes = chunk2000(m.content);
   partes.forEach((p, idx) => {
     saida.push({ json: { tipo: m.tipo, destinatario: m.destinatario, data_ref: m.data_ref, webhook_url: m.webhook_url, content: p, parte: idx + 1, total_partes: partes.length } });

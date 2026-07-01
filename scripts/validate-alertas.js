@@ -115,6 +115,17 @@ if (pe) {
   const keyTest = new Function(helperOnly + '\n;return keyOf(arguments[0], arguments[1], arguments[2]);');
   check('keyOf: monta data_ref|tipo|destinatario', keyTest('2026-07-02', 'alerta_critico', '100::analista') === '2026-07-02|alerta_critico|100::analista');
   check('keyOf: aceita Date-string longa (corta em 10)', keyTest('2026-07-02 00:00:00', 'alerta_critico', '100::analista') === '2026-07-02|alerta_critico|100::analista');
+  const filtrar = new Function(helperOnly + '\n;return filtrarPendentes(arguments[0], arguments[1]);');
+  const ent = [
+    { data_ref: '2026-07-02', tipo: 'alerta_critico', destinatario: '100::analista', webhook_url: 'x', content: 'c' },
+    { data_ref: '2026-07-02', tipo: 'alerta_critico', destinatario: '100::supervisor', webhook_url: 'x', content: 'c' }
+  ];
+  check('dedup: nada enviado => todos pendentes', filtrar(ent, []).length === 2);
+  const todos = [ { data_ref: '2026-07-02', tipo: 'alerta_critico', destinatario: '100::analista' }, { data_ref: '2026-07-02', tipo: 'alerta_critico', destinatario: '100::supervisor' } ];
+  check('dedup: já enviado => pulado', filtrar(ent, todos).length === 0);
+  const soAna = [ { data_ref: '2026-07-02', tipo: 'alerta_critico', destinatario: '100::analista' } ];
+  const pend = filtrar(ent, soAna);
+  check('dedup: analista enviado, supervisor pendente => só supervisor', pend.length === 1 && pend[0].destinatario === '100::supervisor');
 }
 
 // Task 5 — POST Discord + registrar envio
