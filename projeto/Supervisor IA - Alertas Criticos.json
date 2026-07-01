@@ -59,6 +59,52 @@
       ],
       "id": "alerta-preparar-envio",
       "name": "preparar envio"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhook_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.content }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -560,
+        0
+      ],
+      "id": "alerta-post",
+      "name": "POST Discord",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function decidirRegistros(posts, fontesAll){\n  const grupos = {};\n  for (let i = 0; i < posts.length; i++) {\n    const resp = (posts[i] && posts[i].json) || {};\n    const sc = resp.statusCode;\n    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false;\n    const src = ((fontesAll[i] || {}).json) || {};\n    if (!src.tipo || !src.destinatario || !src.data_ref) continue;\n    const k = src.data_ref + '|' + src.tipo + '|' + src.destinatario;\n    if (!grupos[k]) grupos[k] = { data_ref: src.data_ref, tipo: src.tipo, destinatario: src.destinatario, todasOk: true };\n    if (!ok) grupos[k].todasOk = false;\n  }\n  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ data_ref: g.data_ref, tipo: g.tipo, destinatario: g.destinatario }));\n}\n// ---fim helpers---\nconst mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nconst posts = $input.all();\nconst fontesAll = $('preparar envio').all();\nconst registros = decidirRegistros(posts, fontesAll);\nfor (const r of registros) {\n  await new Promise((resolve, reject) => connection.query(\n    \"INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (?, ?, ?, NOW())\",\n    [r.data_ref, r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));\n}\nconnection.end();\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -340,
+        0
+      ],
+      "id": "alerta-registrar-envio",
+      "name": "registrar envio"
     }
   ],
   "connections": {

@@ -117,5 +117,28 @@ if (pe) {
   check('keyOf: aceita Date-string longa (corta em 10)', keyTest('2026-07-02 00:00:00', 'alerta_critico', '100::analista') === '2026-07-02|alerta_critico|100::analista');
 }
 
+// Task 5 — POST Discord + registrar envio
+const post = byName['POST Discord'];
+const re = byName['registrar envio'];
+check('POST Discord é httpRequest p/ webhook_url', post && post.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(post.parameters).includes('webhook_url'));
+check('POST Discord continua em erro + retry', post && post.onError === 'continueRegularOutput' && post.retryOnFail === true);
+check('POST Discord fullResponse habilitado', post && JSON.stringify(post.parameters.options).includes('fullResponse'));
+check('registrar envio INSERT IGNORE com data_ref por parâmetro', re && re.parameters.jsCode.includes('INSERT IGNORE') && re.parameters.jsCode.includes('discord_envios') && re.parameters.jsCode.includes('VALUES (?, ?, ?, NOW())'));
+if (re) {
+  const regHelpers = re.parameters.jsCode.split('// ---fim helpers---')[0];
+  const decidir = new Function(regHelpers + '\n;return decidirRegistros(arguments[0], arguments[1]);');
+  const fontes = [
+    { json: { tipo: 'alerta_critico', destinatario: '100::analista', data_ref: '2026-07-02' } },
+    { json: { tipo: 'alerta_critico', destinatario: '100::analista', data_ref: '2026-07-02' } },
+    { json: { tipo: 'alerta_critico', destinatario: '100::supervisor', data_ref: '2026-07-02' } }
+  ];
+  let r = decidir([{ json: { statusCode: 500 } }, { json: { statusCode: 204 } }, { json: { statusCode: 204 } }], fontes);
+  check('registrar: grupo com parte falha NÃO registra', !r.some(x => x.destinatario === '100::analista'));
+  check('registrar: grupo todo ok registra (supervisor)', r.some(x => x.destinatario === '100::supervisor'));
+  check('registrar: carrega data_ref no registro', r.every(x => x.data_ref === '2026-07-02'));
+  r = decidir([{ json: { statusCode: 204 } }, { json: { statusCode: 204 } }, { json: { statusCode: 204 } }], fontes);
+  check('registrar: analista (2 partes ok) registra 1x', r.filter(x => x.destinatario === '100::analista').length === 1);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

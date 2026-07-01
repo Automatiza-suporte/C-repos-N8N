@@ -147,7 +147,46 @@ for (const m of entrada) {
 }
 return saida;`);
 
-// (demais nós entram nas próximas tasks)
+// POST Discord
+add({
+  parameters: {
+    method: 'POST', url: '={{ $json.webhook_url }}',
+    sendBody: true, specifyBody: 'json',
+    jsonBody: '={{ JSON.stringify({ content: $json.content }) }}',
+    options: { batching: { batch: { batchSize: 1, batchInterval: 1200 } }, response: { response: { fullResponse: true } } }
+  },
+  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-560, 0],
+  id: 'alerta-post', name: 'POST Discord', retryOnFail: true, waitBetweenTries: 3000, onError: 'continueRegularOutput'
+});
+
+// registrar envio — INSERT IGNORE só dos grupos 100% ok
+codeNode('registrar envio', [-340, 0],
+`function decidirRegistros(posts, fontesAll){
+  const grupos = {};
+  for (let i = 0; i < posts.length; i++) {
+    const resp = (posts[i] && posts[i].json) || {};
+    const sc = resp.statusCode;
+    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false;
+    const src = ((fontesAll[i] || {}).json) || {};
+    if (!src.tipo || !src.destinatario || !src.data_ref) continue;
+    const k = src.data_ref + '|' + src.tipo + '|' + src.destinatario;
+    if (!grupos[k]) grupos[k] = { data_ref: src.data_ref, tipo: src.tipo, destinatario: src.destinatario, todasOk: true };
+    if (!ok) grupos[k].todasOk = false;
+  }
+  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ data_ref: g.data_ref, tipo: g.tipo, destinatario: g.destinatario }));
+}
+// ---fim helpers---
+` + MYSQL +
+`const posts = $input.all();
+const fontesAll = $('preparar envio').all();
+const registros = decidirRegistros(posts, fontesAll);
+for (const r of registros) {
+  await new Promise((resolve, reject) => connection.query(
+    "INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (?, ?, ?, NOW())",
+    [r.data_ref, r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));
+}
+connection.end();
+return $input.all();`);
 
 // conexões (completadas na Task 6)
 connect('Start', 'carregar candidatos');
