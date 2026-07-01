@@ -43,6 +43,30 @@ add({
   id: 'alerta-start', name: 'Start'
 });
 
+// carregar candidatos — tickets críticos resolvidos a partir de DATA_CORTE + mapa
+codeNode('carregar candidatos', [-1200, 0], MYSQL +
+`const DATA_CORTE = '2026-07-01'; // AJUSTE para o dia em que ativar o fluxo (só alerta resolvidos >= esta data)
+function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
+
+const tickets = await q(
+  \`SELECT ticket_id,
+          COALESCE(NULLIF(TRIM(responsavel_ticket), ''), responsavel) AS responsavel,
+          TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)) AS equipe,
+          cliente_filial, sentimento_cliente, risco_cancelamento, nota, qualidade_atendimento,
+          resumo, falhas,
+          DATE_FORMAT(data_finalizacao, '%Y-%m-%d %H:%i:%s') AS data_finalizacao
+   FROM ticket_analise_ia
+   WHERE DATE(data_finalizacao) >= ?
+     AND ( LOWER(TRIM(sentimento_cliente)) = 'negativo'
+        OR LOWER(TRIM(risco_cancelamento)) IN ('medio','alto')
+        OR ( nota <= 6 AND LOWER(TRIM(qualidade_atendimento)) IN ('ruim','regular') ) )\`,
+  [DATA_CORTE]
+);
+
+const mapa = await q("SELECT nome_normalizado, equipe, papel, webhook_url, ativo FROM colaborador_discord WHERE ativo = 'S'");
+connection.end();
+return [{ json: { tickets, mapa } }];`);
+
 // (demais nós entram nas próximas tasks)
 
 // conexões (completadas na Task 6)
