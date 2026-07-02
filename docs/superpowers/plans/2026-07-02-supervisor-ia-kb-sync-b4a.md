@@ -132,8 +132,8 @@ codeNode('split artigos', [-1000, 0],
   }));
 }
 // ---fim helpers---
-const items = $input.all().map(i => i.json);
-const arr = (items.length === 1 && Array.isArray(items[0])) ? items[0] : items;
+const entrada = $input.all().map(i => i.json);
+const arr = (entrada.length === 1 && Array.isArray(entrada[0])) ? entrada[0] : entrada;
 return normalizarArtigos(arr).map(a => ({ json: a }));`);
 
 // (demais nós nas próximas tasks)
