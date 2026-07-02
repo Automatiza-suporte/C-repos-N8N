@@ -34,12 +34,13 @@ divergências.
 Agendamento: **semanal**, madrugada (ex.: domingo 03:00).
 
 1. **Start** (scheduleTrigger).
-2. **listar artigos** (HTTP Request): `GET https://api.movidesk.com/public/v1/kb/article`
-   com `token`, `status=1` (publicados), `pageSize=1000`, `page=0`. Coleta
-   `id`, `title`, `categories`, `updatedDate` do envelope (`{items:[...]}`).
-   **Descope consciente (aprovado):** uma única página e **re-sincronização completa
-   semanal** (sem `updatedDateFrom`/paginação). Cobre 100% se a KB tiver < ~1000
-   artigos. Se ultrapassar, adicionar loop de páginas + filtro incremental.
+2. **listar artigos** (Code node, pagina via `this.helpers.httpRequest`):
+   `GET https://api.movidesk.com/public/v1/kb/article` com `token`, `status=1`,
+   `pageSize=100`, `page=0..N`. **A API limita `pageSize` a 100** (≥200 → HTTP 400) —
+   verificado ao vivo; a KB tem ~152 artigos. Loop de páginas até `todos.length >=
+   totalSize` (envelope `{items, totalSize}`), coletando só o `id`.
+   Re-sincronização completa semanal (sem `updatedDateFrom`); trava de segurança em
+   200 páginas.
 3. **buscar conteúdo** (HTTP Request, throttle ≤10/min): para cada `id`,
    `GET /public/v1/article/{id}` (sem `/kb`; verificado na API real) → objeto com
    `title`, `categories`, `contentText` (texto puro) e `contentHtml`. Usa
