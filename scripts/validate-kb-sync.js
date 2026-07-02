@@ -57,5 +57,24 @@ if (ext) {
   check('htmlToText: null => ""', h2t(null) === '');
 }
 
+// Task 3 — embedding + upsert
+const emb = byName['gerar embedding'];
+check('gerar embedding: POST OpenAI embeddings', emb && emb.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(emb.parameters).includes('/v1/embeddings') && JSON.stringify(emb.parameters).includes('text-embedding-3-small'));
+check('gerar embedding: usa credencial openAiApi', emb && emb.credentials && emb.credentials.openAiApi && emb.credentials.openAiApi.id === '2Vtd23TybQm9YpmU');
+const up = byName['upsert kb_artigos'];
+check('upsert kb_artigos existe (Code)', !!up && up.type === 'n8n-nodes-base.code');
+check('upsert usa INSERT ... ON DUPLICATE KEY UPDATE', up && up.parameters.jsCode.includes('ON DUPLICATE KEY UPDATE') && up.parameters.jsCode.includes('kb_artigos'));
+if (up) {
+  const helpers = up.parameters.jsCode.split('// ---fim helpers---')[0];
+  const vec = new Function(helpers + '\n;return extrairVetor(arguments[0]);');
+  check('extrairVetor: pega data[0].embedding', JSON.stringify(vec({ data: [{ embedding: [0.1, 0.2] }] })) === JSON.stringify([0.1, 0.2]));
+  check('extrairVetor: resposta ruim => null', vec({ foo: 1 }) === null);
+  const linha = new Function(helpers + '\n;return montarLinha(arguments[0], arguments[1]);');
+  const l = linha({ id: 7, titulo: 'T', categorias: 'C', conteudo_texto: 'texto', updated_movidesk: '2026-06-01T10:00:00Z' }, [0.1, 0.2]);
+  check('montarLinha: serializa embedding em JSON', l.embedding === JSON.stringify([0.1, 0.2]));
+  check('montarLinha: campos do artigo preservados', l.id === 7 && l.titulo === 'T' && l.conteudo_texto === 'texto');
+  check('montarLinha: sem vetor => embedding null', linha({ id: 7 }, null).embedding === null);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

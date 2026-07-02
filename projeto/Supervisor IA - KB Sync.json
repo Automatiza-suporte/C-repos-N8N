@@ -122,6 +122,48 @@
       ],
       "id": "kbsync-extrair-texto",
       "name": "extrair texto"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"text-embedding-3-small\", input: $json.embed_input }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -400,
+        0
+      ],
+      "id": "kbsync-embedding",
+      "name": "gerar embedding",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": {
+          "id": "2Vtd23TybQm9YpmU",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function extrairVetor(resp){\n  const d = resp && (resp.data || (resp.body && resp.body.data));\n  if (Array.isArray(d) && d[0] && Array.isArray(d[0].embedding)) return d[0].embedding;\n  return null;\n}\nfunction montarLinha(art, vetor){\n  return {\n    id: art.id,\n    titulo: String(art.titulo == null ? '' : art.titulo).slice(0, 300),\n    categorias: String(art.categorias == null ? '' : art.categorias).slice(0, 300),\n    conteudo_texto: String(art.conteudo_texto == null ? '' : art.conteudo_texto),\n    embedding: vetor ? JSON.stringify(vetor) : null,\n    updated_movidesk: art.updated_movidesk || null\n  };\n}\n// ---fim helpers---\nconst mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nconst arts = $('extrair texto').all().map(i => i.json);\nconst embs = $input.all().map(i => i.json);\nfunction toMysqlDt(v){ if (!v) return null; const s = String(v).replace('T', ' ').replace(/\\.\\d+Z?$/, '').replace('Z', ''); return s.slice(0, 19); }\nfunction q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }\nlet gravados = 0;\nfor (let i = 0; i < arts.length; i++) {\n  const vetor = extrairVetor(embs[i]);\n  if (!vetor) continue; // sem embedding => não grava\n  const l = montarLinha(arts[i], vetor);\n  await q(\n    `INSERT INTO kb_artigos (id, titulo, categorias, conteudo_texto, embedding, updated_movidesk, atualizado_em)\n     VALUES (?, ?, ?, ?, ?, ?, NOW())\n     ON DUPLICATE KEY UPDATE titulo=VALUES(titulo), categorias=VALUES(categorias), conteudo_texto=VALUES(conteudo_texto), embedding=VALUES(embedding), updated_movidesk=VALUES(updated_movidesk), atualizado_em=NOW()`,\n    [l.id, l.titulo, l.categorias, l.conteudo_texto, l.embedding, toMysqlDt(l.updated_movidesk)]\n  );\n  gravados++;\n}\nconnection.end();\nreturn [{ json: { gravados } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        0
+      ],
+      "id": "kbsync-upsert-kb_artigos",
+      "name": "upsert kb_artigos"
     }
   ],
   "connections": {

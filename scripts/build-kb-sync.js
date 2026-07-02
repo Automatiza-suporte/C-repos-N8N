@@ -104,6 +104,59 @@ for (let i = 0; i < respostas.length; i++) {
 }
 return saida;`);
 
+// gerar embedding — OpenAI embeddings via HTTP (credencial predefinida openAiApi)
+add({
+  parameters: {
+    method: 'POST', url: 'https://api.openai.com/v1/embeddings',
+    authentication: 'predefinedCredentialType', nodeCredentialType: 'openAiApi',
+    sendBody: true, specifyBody: 'json',
+    jsonBody: '={{ JSON.stringify({ model: "text-embedding-3-small", input: $json.embed_input }) }}',
+    options: {}
+  },
+  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-400, 0],
+  id: 'kbsync-embedding', name: 'gerar embedding', retryOnFail: true, waitBetweenTries: 3000, onError: 'continueRegularOutput',
+  credentials: { openAiApi: { id: '2Vtd23TybQm9YpmU', name: 'OpenAI account' } }
+});
+
+// upsert kb_artigos — monta linha (artigo + vetor) e faz INSERT ... ON DUPLICATE KEY UPDATE
+codeNode('upsert kb_artigos', [-200, 0],
+`function extrairVetor(resp){
+  const d = resp && (resp.data || (resp.body && resp.body.data));
+  if (Array.isArray(d) && d[0] && Array.isArray(d[0].embedding)) return d[0].embedding;
+  return null;
+}
+function montarLinha(art, vetor){
+  return {
+    id: art.id,
+    titulo: String(art.titulo == null ? '' : art.titulo).slice(0, 300),
+    categorias: String(art.categorias == null ? '' : art.categorias).slice(0, 300),
+    conteudo_texto: String(art.conteudo_texto == null ? '' : art.conteudo_texto),
+    embedding: vetor ? JSON.stringify(vetor) : null,
+    updated_movidesk: art.updated_movidesk || null
+  };
+}
+// ---fim helpers---
+` + MYSQL +
+`const arts = $('extrair texto').all().map(i => i.json);
+const embs = $input.all().map(i => i.json);
+function toMysqlDt(v){ if (!v) return null; const s = String(v).replace('T', ' ').replace(/\\.\\d+Z?$/, '').replace('Z', ''); return s.slice(0, 19); }
+function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
+let gravados = 0;
+for (let i = 0; i < arts.length; i++) {
+  const vetor = extrairVetor(embs[i]);
+  if (!vetor) continue; // sem embedding => não grava
+  const l = montarLinha(arts[i], vetor);
+  await q(
+    \`INSERT INTO kb_artigos (id, titulo, categorias, conteudo_texto, embedding, updated_movidesk, atualizado_em)
+     VALUES (?, ?, ?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE titulo=VALUES(titulo), categorias=VALUES(categorias), conteudo_texto=VALUES(conteudo_texto), embedding=VALUES(embedding), updated_movidesk=VALUES(updated_movidesk), atualizado_em=NOW()\`,
+    [l.id, l.titulo, l.categorias, l.conteudo_texto, l.embedding, toMysqlDt(l.updated_movidesk)]
+  );
+  gravados++;
+}
+connection.end();
+return [{ json: { gravados } }];`);
+
 // (demais nós nas próximas tasks)
 
 // conexões (completadas na Task 4)
