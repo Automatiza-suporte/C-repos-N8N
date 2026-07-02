@@ -273,6 +273,105 @@
           }
         ]
       ]
+    },
+    "embeddar atendimento": {
+      "main": [
+        [
+          {
+            "node": "portao + amostra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "portao + amostra": {
+      "main": [
+        [
+          {
+            "node": "buscar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar mensagens": {
+      "main": [
+        [
+          {
+            "node": "montar fala",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "montar fala": {
+      "main": [
+        [
+          {
+            "node": "juiz IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "juiz IA",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "juiz IA": {
+      "main": [
+        [
+          {
+            "node": "registrar avaliacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "registrar avaliacao": {
+      "main": [
+        [
+          {
+            "node": "preparar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preparar envio": {
+      "main": [
+        [
+          {
+            "node": "POST Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Discord": {
+      "main": [
+        [
+          {
+            "node": "registrar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "pinData": {},

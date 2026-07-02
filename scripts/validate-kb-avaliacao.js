@@ -152,5 +152,22 @@ if (re) {
   check('decidirRegistros: 5xx não registra', decidir([{ json: { statusCode: 500 } }], fontes).length === 0);
 }
 
+// Task 6 — conexões
+const C = out.connections;
+function liga(de, para, idx) { const s = C[de] && C[de].main && C[de].main[idx || 0]; return Array.isArray(s) && s.some(x => x.node === para); }
+function ligaAI(de, para) { const s = C[de] && C[de].ai_languageModel && C[de].ai_languageModel[0]; return Array.isArray(s) && s.some(x => x.node === para); }
+check('Start -> carregar pool', liga('Start', 'carregar pool'));
+check('carregar pool -> embeddar atendimento', liga('carregar pool', 'embeddar atendimento'));
+check('embeddar atendimento -> portao + amostra', liga('embeddar atendimento', 'portao + amostra'));
+check('portao + amostra -> buscar mensagens', liga('portao + amostra', 'buscar mensagens'));
+check('buscar mensagens -> montar fala', liga('buscar mensagens', 'montar fala'));
+check('montar fala -> juiz IA', liga('montar fala', 'juiz IA'));
+check('OpenAI Chat -> juiz IA (ai)', ligaAI('OpenAI Chat', 'juiz IA'));
+check('juiz IA -> registrar avaliacao', liga('juiz IA', 'registrar avaliacao'));
+check('registrar avaliacao -> preparar envio', liga('registrar avaliacao', 'preparar envio'));
+check('preparar envio -> POST Discord', liga('preparar envio', 'POST Discord'));
+check('POST Discord -> registrar envio', liga('POST Discord', 'registrar envio'));
+check('todos destinos existem', (() => { const nomes = new Set(out.nodes.map(n => n.name)); for (const de of Object.keys(C)) for (const t of Object.keys(C[de])) for (const g of C[de][t]) for (const c of (g||[])) if (!nomes.has(c.node)) return false; return true; })());
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

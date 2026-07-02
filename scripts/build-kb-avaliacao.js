@@ -366,9 +366,18 @@ return $input.all();`);
 
 // (demais nós nas próximas tasks)
 
-// conexões (completadas na Task 6)
+// conexões
 connect('Start', 'carregar pool');
 connect('carregar pool', 'embeddar atendimento');
+connect('embeddar atendimento', 'portao + amostra');
+connect('portao + amostra', 'buscar mensagens');
+connect('buscar mensagens', 'montar fala');
+connect('montar fala', 'juiz IA');
+connect('OpenAI Chat', 'juiz IA', { type: 'ai_languageModel' });
+connect('juiz IA', 'registrar avaliacao');
+connect('registrar avaliacao', 'preparar envio');
+connect('preparar envio', 'POST Discord');
+connect('POST Discord', 'registrar envio');
 
 const wf = {
   name: 'Supervisor IA - KB Avaliacao',
