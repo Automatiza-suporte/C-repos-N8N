@@ -90,5 +90,29 @@ if (mf) {
   check('htmlToText: não faz double-decode de entidade pré-codificada', h2t('&amp;lt;') === '&lt;');
 }
 
+// Task 4 — juiz IA + registrar avaliacao
+const chat = byName['OpenAI Chat'];
+const juiz = byName['juiz IA'];
+check('OpenAI Chat é gpt-4.1-mini', chat && chat.type === '@n8n/n8n-nodes-langchain.lmChatOpenAi' && JSON.stringify(chat.parameters.model).includes('gpt-4.1-mini'));
+check('juiz IA é agent', juiz && juiz.type === '@n8n/n8n-nodes-langchain.agent');
+check('juiz IA pede SOMENTE JSON e as 4 categorias', juiz && /SOMENTE.*JSON/is.test(juiz.parameters.text) && juiz.parameters.text.includes('conforme') && juiz.parameters.text.includes('nao_aplicavel'));
+check('juiz IA continua em erro', juiz && juiz.onError === 'continueRegularOutput');
+const ra = byName['registrar avaliacao'];
+check('registrar avaliacao existe (Code)', !!ra && ra.type === 'n8n-nodes-base.code');
+check('registrar avaliacao: upsert ticket_kb_avaliacao', ra && ra.parameters.jsCode.includes('ticket_kb_avaliacao') && ra.parameters.jsCode.includes('ON DUPLICATE KEY UPDATE'));
+if (ra) {
+  const helpers = ra.parameters.jsCode.split('// ---fim helpers---')[0];
+  const pv = new Function(helpers + '\n;return parseVeredito(arguments[0]);');
+  check('parseVeredito: extrai apesar de cercas', pv('```json\n{"veredito":"divergente","artigo_id":5,"justificativa":"errou"}\n```').veredito === 'divergente');
+  check('parseVeredito: artigo_id numérico', pv('{"veredito":"parcial","artigo_id":5}').artigo_id === 5);
+  check('parseVeredito: categoria inválida => nao_aplicavel', pv('{"veredito":"talvez"}').veredito === 'nao_aplicavel');
+  check('parseVeredito: lixo => nao_aplicavel', pv('sem json').veredito === 'nao_aplicavel');
+  const da = new Function(helpers + '\n;return dadosArtigo(arguments[0], arguments[1]);');
+  const topk = [ { id: 5, titulo: 'T5', sim: 0.8 }, { id: 6, titulo: 'T6', sim: 0.6 } ];
+  check('dadosArtigo: casa pelo artigo_id', da(topk, 6).artigo_titulo === 'T6' && da(topk, 6).artigo_id === 6);
+  check('dadosArtigo: sem match usa top1', da(topk, 999).artigo_id === 5);
+  check('dadosArtigo: topk vazio => nulos', da([], 5).artigo_id === null);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

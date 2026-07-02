@@ -192,6 +192,76 @@ for (let i = 0; i < base.length; i++) {
 }
 return saida;`);
 
+// OpenAI Chat (modelo do juiz)
+add({
+  parameters: { model: { __rl: true, value: 'gpt-4.1-mini', mode: 'list', cachedResultName: 'gpt-4.1-mini' }, options: {} },
+  type: '@n8n/n8n-nodes-langchain.lmChatOpenAi', typeVersion: 1.3, position: [-400, 200],
+  id: 'kbav-chat', name: 'OpenAI Chat',
+  credentials: { openAiApi: { id: '2Vtd23TybQm9YpmU', name: 'OpenAI account' } }
+});
+
+// juiz IA — compara a fala do analista com os artigos candidatos
+add({
+  parameters: { promptType: 'define', text:
+`=Você avalia se o ANALISTA (atendente) instruiu o cliente de acordo com a base de conhecimento da empresa. Considere apenas o que o ANALISTA informou (não penalize por falas do cliente).
+
+Compare a conduta/instrução do analista com os artigos candidatos abaixo e classifique:
+- "conforme": o analista instruiu de acordo com o artigo aplicável.
+- "parcial": instruiu em parte; faltou passo/informação relevante do artigo.
+- "divergente": instruiu de forma contrária/incorreta em relação ao artigo.
+- "nao_aplicavel": nenhum dos artigos se aplica ao caso.
+
+Responda SOMENTE com um JSON válido, sem texto extra:
+{"veredito":"conforme|parcial|divergente|nao_aplicavel","artigo_id":<id do artigo aplicável ou null>,"justificativa":"1-2 frases objetivas"}
+
+ATENDIMENTO (transcrição + mensagens):
+{{ $json.fala }}
+
+ARTIGOS CANDIDATOS (JSON):
+{{ $json.artigos_json }}`,
+    options: {} },
+  type: '@n8n/n8n-nodes-langchain.agent', typeVersion: 3.1, position: [-400, 0],
+  id: 'kbav-juiz', name: 'juiz IA', retryOnFail: true, onError: 'continueRegularOutput'
+});
+
+// registrar avaliacao — parse do veredito, grava em ticket_kb_avaliacao, repassa p/ alerta
+codeNode('registrar avaliacao', [-150, 0], HELPERS +
+`function parseVeredito(text){
+  const s = String(text == null ? '' : text); const i = s.indexOf('{'), j = s.lastIndexOf('}');
+  let obj = null; if (i >= 0 && j > i) { try { obj = JSON.parse(s.slice(i, j + 1)); } catch (e) {} }
+  const enums = ['conforme','parcial','divergente','nao_aplicavel'];
+  const v = (obj && typeof obj.veredito === 'string') ? obj.veredito.trim().toLowerCase() : '';
+  const veredito = enums.indexOf(v) >= 0 ? v : 'nao_aplicavel';
+  const artigo_id = (obj && typeof obj.artigo_id === 'number') ? obj.artigo_id : null;
+  const justificativa = (obj && obj.justificativa != null) ? String(obj.justificativa) : '';
+  return { veredito, artigo_id, justificativa };
+}
+function dadosArtigo(topk, artigo_id){
+  const a = (topk || []).find(x => x.id === artigo_id) || (topk && topk[0]) || null;
+  return a ? { artigo_id: a.id, artigo_titulo: a.titulo || null, similaridade: (typeof a.sim === 'number' ? a.sim : null) } : { artigo_id: null, artigo_titulo: null, similaridade: null };
+}
+// ---fim helpers---
+` + MYSQL +
+`const fontes = $('montar fala').all().map(i => i.json);
+const juizo = $input.all().map(i => i.json);
+function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
+const saida = [];
+for (let i = 0; i < fontes.length; i++) {
+  const t = fontes[i];
+  const out = juizo[i] || {};
+  const pv = parseVeredito(String(out.output || out.text || ''));
+  const da = dadosArtigo(t.topk, pv.artigo_id);
+  await q(
+    \`INSERT INTO ticket_kb_avaliacao (ticket_id, analista, equipe, data_ref, veredito, artigo_id, artigo_titulo, similaridade, justificativa, avaliado_em)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE veredito=VALUES(veredito), artigo_id=VALUES(artigo_id), artigo_titulo=VALUES(artigo_titulo), similaridade=VALUES(similaridade), justificativa=VALUES(justificativa), avaliado_em=NOW()\`,
+    [t.ticket_id, t.analista, t.equipe, t.data_ref, pv.veredito, da.artigo_id, da.artigo_titulo, da.similaridade, pv.justificativa]
+  );
+  saida.push({ json: { ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref, veredito: pv.veredito, artigo_id: da.artigo_id, artigo_titulo: da.artigo_titulo, justificativa: pv.justificativa } });
+}
+connection.end();
+return saida;`);
+
 // (demais nós nas próximas tasks)
 
 // conexões (completadas na Task 6)
