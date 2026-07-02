@@ -34,18 +34,15 @@ check('split artigos existe (Code)', !!sp && sp.type === 'n8n-nodes-base.code');
 if (sp) {
   const helpers = sp.parameters.jsCode.split('// ---fim helpers---')[0];
   const norm = new Function(helpers + '\n;return normalizarArtigos(arguments[0]);');
-  const r = norm([ { id: 5, title: 'Config TEF', categories: ['Suporte','TEF'], updatedDate: '2026-06-01T10:00:00Z' }, { id: null, title: 'x' }, { foo: 1 } ]);
-  check('normalizarArtigos: descarta sem id', r.length === 1 && r[0].id === 5);
-  check('normalizarArtigos: junta categorias', r[0].categorias === 'Suporte, TEF');
-  check('normalizarArtigos: mapeia titulo/updated', r[0].titulo === 'Config TEF' && r[0].updated_movidesk === '2026-06-01T10:00:00Z');
+  const r = norm({ items: [ { id: 5, title: 'Config TEF', category: 'TEF', updatedAt: '2026-06-01T10:00:00Z' }, { id: null } ] });
+  check('normalizarArtigos: envelope {items} + descarta sem id', r.length === 1 && r[0].id === 5 && r[0].titulo === 'Config TEF');
+  check('normalizarArtigos: body.items', norm({ body: { items: [{ id: 7, title: 'Y' }] } }).length === 1);
   check('normalizarArtigos: resp não-array => []', norm({ foo: 1 }).length === 0);
-  check('normalizarArtigos: desembrulha envelope {items:[...]}', norm({ pageSize: 10, items: [{ id: 5, title: 'X', categories: ['A'] }] }).length === 1);
-  check('normalizarArtigos: desembrulha body.items', norm({ body: { items: [{ id: 7, title: 'Y' }] } }).length === 1);
 }
 
 // Task 2 — buscar conteudo + extrair texto
 const cont = byName['buscar conteudo'];
-check('buscar conteudo: HTTP GET /article/{id}/kb', cont && cont.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(cont.parameters).includes('/public/v1/article/') && JSON.stringify(cont.parameters).includes('/kb'));
+check('buscar conteudo: HTTP GET /article/{id} (sem /kb)', cont && cont.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(cont.parameters).includes('/public/v1/article/{{ $json.id }}') && !JSON.stringify(cont.parameters).includes('{{ $json.id }}/kb'));
 check('buscar conteudo: throttle 6s (10/min)', cont && JSON.stringify(cont.parameters).includes('"batchInterval":6000'));
 const ext = byName['extrair texto'];
 check('extrair texto existe (Code)', !!ext && ext.type === 'n8n-nodes-base.code');
@@ -59,6 +56,14 @@ if (ext) {
   check('htmlToText: null => ""', h2t(null) === '');
   check('htmlToText: <br/> e <br /> viram quebra', h2t('a<br/>b<br />c').split('\n').length === 3);
   check('htmlToText: não faz double-decode de entidade pré-codificada', h2t('&amp;lt;') === '&lt;');
+  const ma = new Function(helpers + '\n;return montarArtigo(arguments[0]);');
+  const art = ma({ id: 9, title: 'T', categories: ['A', 'B'], contentText: 'plano', contentHtml: '<p>html</p>', updatedDate: '2026-06-01T10:00:00Z' });
+  check('montarArtigo: prefere contentText', art.conteudo_texto === 'plano');
+  check('montarArtigo: junta categorias (array)', art.categorias === 'A, B');
+  check('montarArtigo: mapeia updatedDate', art.updated_movidesk === '2026-06-01T10:00:00Z');
+  check('montarArtigo: fallback htmlToText quando sem contentText', ma({ id: 9, title: 'T', contentHtml: '<p>oi</p>' }).conteudo_texto === 'oi');
+  check('montarArtigo: via body wrapper', ma({ body: { id: 9, contentText: 'x' } }).id === 9);
+  check('montarArtigo: sem id => null', ma({ contentText: 'x' }) === null);
 }
 
 // Task 3 — embedding + upsert

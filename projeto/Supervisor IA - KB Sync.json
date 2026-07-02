@@ -65,7 +65,7 @@
     },
     {
       "parameters": {
-        "jsCode": "function normalizarArtigos(resp){\n  let arr = resp;\n  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;              // wrapper eventual do n8n\n  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;     // envelope paginado Movidesk {items:[...]}\n  if (!Array.isArray(arr)) return [];\n  return arr.filter(a => a && a.id != null).map(a => ({\n    id: a.id,\n    titulo: String(a.title == null ? '' : a.title),\n    categorias: Array.isArray(a.categories) ? a.categories.join(', ') : String(a.categories == null ? '' : a.categories),\n    updated_movidesk: a.updatedDate || a.createdDate || null\n  }));\n}\n// ---fim helpers---\nconst entrada = $input.all().map(i => i.json);\nconst payload = (entrada.length === 1) ? entrada[0] : entrada;\nreturn normalizarArtigos(payload).map(a => ({ json: a }));"
+        "jsCode": "function normalizarArtigos(resp){\n  let arr = resp;\n  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;              // wrapper eventual do n8n\n  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;     // envelope paginado Movidesk {items:[...]}\n  if (!Array.isArray(arr)) return [];\n  return arr.filter(a => a && a.id != null).map(a => ({ id: a.id, titulo: String(a.title == null ? '' : a.title) }));\n}\n// ---fim helpers---\nconst entrada = $input.all().map(i => i.json);\nconst payload = (entrada.length === 1) ? entrada[0] : entrada;\nreturn normalizarArtigos(payload).map(a => ({ json: a }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -79,7 +79,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "=https://api.movidesk.com/public/v1/article/{{ $json.id }}/kb",
+        "url": "=https://api.movidesk.com/public/v1/article/{{ $json.id }}",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -112,7 +112,7 @@
     },
     {
       "parameters": {
-        "jsCode": "\nfunction htmlToText(html){\n  let s = String(html == null ? '' : html);\n  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');\n  s = s.replace(/<[^>]+>/g, ' ');\n  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '\"').replace(/&#39;/gi, \"'\").replace(/&amp;/gi, '&');\n  s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');\n  return s;\n}\n// ---fim helpers---\nconst arts = $('split artigos').all().map(i => i.json);\nconst respostas = $input.all().map(i => i.json);\nconst saida = [];\nfor (let i = 0; i < respostas.length; i++) {\n  const art = arts[i] || {};\n  const r = respostas[i] || {};\n  const html = (r && (r.contentHtml != null ? r.contentHtml : (r.body && r.body.contentHtml))) || '';\n  const texto = htmlToText(html);\n  if (!texto) continue; // artigo sem conteúdo utilizável\n  saida.push({ json: {\n    id: art.id, titulo: art.titulo, categorias: art.categorias, updated_movidesk: art.updated_movidesk,\n    conteudo_texto: texto,\n    embed_input: (String(art.titulo || '') + '\\n' + texto).slice(0, 8000)\n  } });\n}\nreturn saida;"
+        "jsCode": "\nfunction htmlToText(html){\n  let s = String(html == null ? '' : html);\n  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');\n  s = s.replace(/<[^>]+>/g, ' ');\n  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '\"').replace(/&#39;/gi, \"'\").replace(/&amp;/gi, '&');\n  s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');\n  return s;\n}\nfunction montarArtigo(r0){\n  const r = (r0 && r0.body) ? r0.body : r0;\n  if (!r || r.id == null) return null;\n  const texto = (typeof r.contentText === 'string' && r.contentText.trim()) ? r.contentText : htmlToText(r.contentHtml);\n  if (!texto) return null;\n  const categorias = Array.isArray(r.categories) ? r.categories.join(', ') : String(r.categories == null ? '' : r.categories);\n  return {\n    id: r.id,\n    titulo: String(r.title == null ? '' : r.title),\n    categorias: categorias,\n    updated_movidesk: r.updatedDate || r.createdDate || null,\n    conteudo_texto: String(texto),\n    embed_input: (String(r.title || '') + '\\n' + String(texto)).slice(0, 8000)\n  };\n}\n// ---fim helpers---\nreturn $input.all().map(i => montarArtigo(i.json)).filter(Boolean).map(a => ({ json: a }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

@@ -61,12 +61,7 @@ codeNode('split artigos', [-1000, 0],
   if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;              // wrapper eventual do n8n
   if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;     // envelope paginado Movidesk {items:[...]}
   if (!Array.isArray(arr)) return [];
-  return arr.filter(a => a && a.id != null).map(a => ({
-    id: a.id,
-    titulo: String(a.title == null ? '' : a.title),
-    categorias: Array.isArray(a.categories) ? a.categories.join(', ') : String(a.categories == null ? '' : a.categories),
-    updated_movidesk: a.updatedDate || a.createdDate || null
-  }));
+  return arr.filter(a => a && a.id != null).map(a => ({ id: a.id, titulo: String(a.title == null ? '' : a.title) }));
 }
 // ---fim helpers---
 const entrada = $input.all().map(i => i.json);
@@ -76,7 +71,7 @@ return normalizarArtigos(payload).map(a => ({ json: a }));`);
 // buscar conteudo — 1 chamada por artigo, throttle 10/min (batchInterval 6s)
 add({
   parameters: {
-    method: 'GET', url: '=https://api.movidesk.com/public/v1/article/{{ $json.id }}/kb',
+    method: 'GET', url: '=https://api.movidesk.com/public/v1/article/{{ $json.id }}',
     sendQuery: true,
     queryParameters: { parameters: [ { name: 'token', value: MOVIDESK_TOKEN } ] },
     options: { batching: { batch: { batchSize: 1, batchInterval: 6000 } } }
@@ -85,25 +80,25 @@ add({
   id: 'kbsync-conteudo', name: 'buscar conteudo', retryOnFail: true, waitBetweenTries: 6000, onError: 'continueRegularOutput'
 });
 
-// extrair texto — htmlToText + monta o texto para embedding, carregando os metadados do artigo
+// extrair texto — lê tudo da resposta by-id (prefere contentText, fallback htmlToText) via montarArtigo
 codeNode('extrair texto', [-600, 0], HELPERS +
-`// ---fim helpers---
-const arts = $('split artigos').all().map(i => i.json);
-const respostas = $input.all().map(i => i.json);
-const saida = [];
-for (let i = 0; i < respostas.length; i++) {
-  const art = arts[i] || {};
-  const r = respostas[i] || {};
-  const html = (r && (r.contentHtml != null ? r.contentHtml : (r.body && r.body.contentHtml))) || '';
-  const texto = htmlToText(html);
-  if (!texto) continue; // artigo sem conteúdo utilizável
-  saida.push({ json: {
-    id: art.id, titulo: art.titulo, categorias: art.categorias, updated_movidesk: art.updated_movidesk,
-    conteudo_texto: texto,
-    embed_input: (String(art.titulo || '') + '\\n' + texto).slice(0, 8000)
-  } });
+`function montarArtigo(r0){
+  const r = (r0 && r0.body) ? r0.body : r0;
+  if (!r || r.id == null) return null;
+  const texto = (typeof r.contentText === 'string' && r.contentText.trim()) ? r.contentText : htmlToText(r.contentHtml);
+  if (!texto) return null;
+  const categorias = Array.isArray(r.categories) ? r.categories.join(', ') : String(r.categories == null ? '' : r.categories);
+  return {
+    id: r.id,
+    titulo: String(r.title == null ? '' : r.title),
+    categorias: categorias,
+    updated_movidesk: r.updatedDate || r.createdDate || null,
+    conteudo_texto: String(texto),
+    embed_input: (String(r.title || '') + '\\n' + String(texto)).slice(0, 8000)
+  };
 }
-return saida;`);
+// ---fim helpers---
+return $input.all().map(i => montarArtigo(i.json)).filter(Boolean).map(a => ({ json: a }));`);
 
 // gerar embedding — OpenAI embeddings via HTTP (credencial predefinida openAiApi)
 add({
