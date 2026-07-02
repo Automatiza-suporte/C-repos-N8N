@@ -94,9 +94,9 @@ function chunk2000(texto){
 }
 function htmlToText(html){
   let s = String(html == null ? '' : html);
-  s = s.replace(/<\\s*(br|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');
+  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');
   s = s.replace(/<[^>]+>/g, ' ');
-  s = s.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'");
+  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, '&');
   s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');
   return s;
 }
@@ -426,6 +426,9 @@ if (mf) {
   check('montarFala: inclui mensagem do autor sem HTML', f.indexOf('[Ana]: Reinicie o PDV') !== -1);
   check('montarFala: ignora ação vazia', f.split('[Ana]').length === 2);
   check('montarFala: sem nada => ""', fala('', []) === '');
+  const h2t = new Function(helpers + '\n;return htmlToText(arguments[0]);');
+  check('htmlToText: <br/> e <br /> viram quebra', h2t('a<br/>b<br />c').split('\n').length === 3);
+  check('htmlToText: não faz double-decode de entidade pré-codificada', h2t('&amp;lt;') === '&lt;');
 }
 ```
 
