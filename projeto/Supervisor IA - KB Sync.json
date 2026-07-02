@@ -26,55 +26,16 @@
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "https://api.movidesk.com/public/v1/kb/article",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "token",
-              "value": "12ecd294-f299-4e66-8639-21964f47eb68"
-            },
-            {
-              "name": "status",
-              "value": "1"
-            },
-            {
-              "name": "pageSize",
-              "value": "1000"
-            },
-            {
-              "name": "page",
-              "value": "0"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.4,
-      "position": [
-        -1200,
-        0
-      ],
-      "id": "kbsync-listar",
-      "name": "listar artigos",
-      "retryOnFail": true,
-      "waitBetweenTries": 6000,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "function normalizarArtigos(resp){\n  let arr = resp;\n  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;              // wrapper eventual do n8n\n  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;     // envelope paginado Movidesk {items:[...]}\n  if (!Array.isArray(arr)) return [];\n  return arr.filter(a => a && a.id != null).map(a => ({ id: a.id, titulo: String(a.title == null ? '' : a.title) }));\n}\n// ---fim helpers---\nconst entrada = $input.all().map(i => i.json);\nconst payload = (entrada.length === 1) ? entrada[0] : entrada;\nreturn normalizarArtigos(payload).map(a => ({ json: a }));"
+        "jsCode": "function normalizarArtigos(resp){\n  let arr = resp;\n  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;\n  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;\n  if (!Array.isArray(arr)) return [];\n  return arr.filter(a => a && a.id != null).map(a => ({ id: a.id, titulo: String(a.title == null ? '' : a.title) }));\n}\n// ---fim helpers---\nconst TOKEN = '12ecd294-f299-4e66-8639-21964f47eb68';\nconst PAGE_SIZE = 100;\nconst BASE = 'https://api.movidesk.com/public/v1/kb/article';\nlet page = 0, todos = [], total = Infinity;\nwhile (todos.length < total) {\n  const resp = await this.helpers.httpRequest({ method: 'GET', url: BASE, qs: { token: TOKEN, status: 1, pageSize: PAGE_SIZE, page }, json: true });\n  if (resp && typeof resp.totalSize === 'number') total = resp.totalSize;\n  const arr = normalizarArtigos(resp);\n  if (!arr.length) break;\n  todos = todos.concat(arr);\n  page++;\n  if (page > 200) break; // trava de segurança\n}\nreturn todos.map(a => ({ json: a }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        -1000,
+        -1200,
         0
       ],
-      "id": "kbsync-split-artigos",
-      "name": "split artigos"
+      "id": "kbsync-listar-artigos",
+      "name": "listar artigos"
     },
     {
       "parameters": {
@@ -179,17 +140,6 @@
       ]
     },
     "listar artigos": {
-      "main": [
-        [
-          {
-            "node": "split artigos",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "split artigos": {
       "main": [
         [
           {

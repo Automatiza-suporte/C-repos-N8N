@@ -25,16 +25,15 @@ for (const n of out.nodes.filter(x => x.type === 'n8n-nodes-base.code')) {
   check('compila: ' + n.name + (ok ? '' : ' :: ' + msg), ok);
 }
 
-// Task 1 — listar + split
+// Task 1 — listar artigos (Code, paginado)
 const lst = byName['listar artigos'];
-check('listar artigos: HTTP GET /public/v1/kb/article', lst && lst.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(lst.parameters).includes('/public/v1/kb/article'));
-check('listar artigos: token + status=1', lst && JSON.stringify(lst.parameters).includes('12ecd294-f299-4e66-8639-21964f47eb68') && JSON.stringify(lst.parameters).includes('"status"'));
-const sp = byName['split artigos'];
-check('split artigos existe (Code)', !!sp && sp.type === 'n8n-nodes-base.code');
-if (sp) {
-  const helpers = sp.parameters.jsCode.split('// ---fim helpers---')[0];
+check('listar artigos existe (Code)', !!lst && lst.type === 'n8n-nodes-base.code');
+check('listar artigos: pagina via httpRequest (pageSize 100)', lst && lst.parameters.jsCode.includes('this.helpers.httpRequest') && lst.parameters.jsCode.includes('pageSize') && lst.parameters.jsCode.includes('100'));
+check('listar artigos: usa totalSize p/ parar', lst && lst.parameters.jsCode.includes('totalSize'));
+if (lst) {
+  const helpers = lst.parameters.jsCode.split('// ---fim helpers---')[0];
   const norm = new Function(helpers + '\n;return normalizarArtigos(arguments[0]);');
-  const r = norm({ items: [ { id: 5, title: 'Config TEF', category: 'TEF', updatedAt: '2026-06-01T10:00:00Z' }, { id: null } ] });
+  const r = norm({ items: [ { id: 5, title: 'Config TEF' }, { id: null } ] });
   check('normalizarArtigos: envelope {items} + descarta sem id', r.length === 1 && r[0].id === 5 && r[0].titulo === 'Config TEF');
   check('normalizarArtigos: body.items', norm({ body: { items: [{ id: 7, title: 'Y' }] } }).length === 1);
   check('normalizarArtigos: resp não-array => []', norm({ foo: 1 }).length === 0);
@@ -89,8 +88,7 @@ if (up) {
 const C = out.connections;
 function liga(de, para, idx) { const s = C[de] && C[de].main && C[de].main[idx || 0]; return Array.isArray(s) && s.some(x => x.node === para); }
 check('Start -> listar artigos', liga('Start', 'listar artigos'));
-check('listar artigos -> split artigos', liga('listar artigos', 'split artigos'));
-check('split artigos -> buscar conteudo', liga('split artigos', 'buscar conteudo'));
+check('listar artigos -> buscar conteudo', liga('listar artigos', 'buscar conteudo'));
 check('buscar conteudo -> extrair texto', liga('buscar conteudo', 'extrair texto'));
 check('extrair texto -> gerar embedding', liga('extrair texto', 'gerar embedding'));
 check('gerar embedding -> upsert kb_artigos', liga('gerar embedding', 'upsert kb_artigos'));

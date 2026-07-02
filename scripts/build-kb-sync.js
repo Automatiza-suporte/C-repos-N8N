@@ -37,36 +37,30 @@ add({
   id: 'kbsync-start', name: 'Start'
 });
 
-// listar artigos — 1 chamada (pageSize alto); se a KB passar de 1000, adicionar paginação
-add({
-  parameters: {
-    method: 'GET', url: 'https://api.movidesk.com/public/v1/kb/article',
-    sendQuery: true,
-    queryParameters: { parameters: [
-      { name: 'token', value: MOVIDESK_TOKEN },
-      { name: 'status', value: '1' },
-      { name: 'pageSize', value: '1000' },
-      { name: 'page', value: '0' }
-    ] },
-    options: {}
-  },
-  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-1200, 0],
-  id: 'kbsync-listar', name: 'listar artigos', retryOnFail: true, waitBetweenTries: 6000, onError: 'continueRegularOutput'
-});
-
-// split artigos — body (array) => 1 item por artigo (id, titulo, categorias, updated)
-codeNode('split artigos', [-1000, 0],
+// listar artigos — pagina a KB (API limita pageSize a 100) via this.helpers.httpRequest
+codeNode('listar artigos', [-1200, 0],
 `function normalizarArtigos(resp){
   let arr = resp;
-  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;              // wrapper eventual do n8n
-  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;     // envelope paginado Movidesk {items:[...]}
+  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;
+  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;
   if (!Array.isArray(arr)) return [];
   return arr.filter(a => a && a.id != null).map(a => ({ id: a.id, titulo: String(a.title == null ? '' : a.title) }));
 }
 // ---fim helpers---
-const entrada = $input.all().map(i => i.json);
-const payload = (entrada.length === 1) ? entrada[0] : entrada;
-return normalizarArtigos(payload).map(a => ({ json: a }));`);
+const TOKEN = '` + MOVIDESK_TOKEN + `';
+const PAGE_SIZE = 100;
+const BASE = 'https://api.movidesk.com/public/v1/kb/article';
+let page = 0, todos = [], total = Infinity;
+while (todos.length < total) {
+  const resp = await this.helpers.httpRequest({ method: 'GET', url: BASE, qs: { token: TOKEN, status: 1, pageSize: PAGE_SIZE, page }, json: true });
+  if (resp && typeof resp.totalSize === 'number') total = resp.totalSize;
+  const arr = normalizarArtigos(resp);
+  if (!arr.length) break;
+  todos = todos.concat(arr);
+  page++;
+  if (page > 200) break; // trava de segurança
+}
+return todos.map(a => ({ json: a }));`);
 
 // buscar conteudo — 1 chamada por artigo, throttle 10/min (batchInterval 6s)
 add({
@@ -157,8 +151,7 @@ return [{ json: { gravados } }];`);
 
 // conexões
 connect('Start', 'listar artigos');
-connect('listar artigos', 'split artigos');
-connect('split artigos', 'buscar conteudo');
+connect('listar artigos', 'buscar conteudo');
 connect('buscar conteudo', 'extrair texto');
 connect('extrair texto', 'gerar embedding');
 connect('gerar embedding', 'upsert kb_artigos');
