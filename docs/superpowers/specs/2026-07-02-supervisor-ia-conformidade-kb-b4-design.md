@@ -34,10 +34,12 @@ divergências.
 Agendamento: **semanal**, madrugada (ex.: domingo 03:00).
 
 1. **Start** (scheduleTrigger).
-2. **listar artigos** (HTTP Request, paginado): `GET https://api.movidesk.com/public/v1/kb/article`
-   com `token`, `status=1` (publicados), `pageSize`, `page`, e `updatedDateFrom` =
-   última sincronização (incremental). Loop de páginas até esvaziar. Coleta
-   `id`, `title`, `categories`, `updatedDate`.
+2. **listar artigos** (HTTP Request): `GET https://api.movidesk.com/public/v1/kb/article`
+   com `token`, `status=1` (publicados), `pageSize=1000`, `page=0`. Coleta
+   `id`, `title`, `categories`, `updatedDate` do envelope (`{items:[...]}`).
+   **Descope consciente (aprovado):** uma única página e **re-sincronização completa
+   semanal** (sem `updatedDateFrom`/paginação). Cobre 100% se a KB tiver < ~1000
+   artigos. Se ultrapassar, adicionar loop de páginas + filtro incremental.
 3. **buscar conteúdo** (HTTP Request, throttle ≤10/min): para cada artigo novo/alterado,
    `GET /public/v1/article/{id}/kb` → `contentHtml`. Converte HTML→texto (`htmlToText`).
 4. **gerar embedding** (HTTP Request → `POST https://api.openai.com/v1/embeddings`,
