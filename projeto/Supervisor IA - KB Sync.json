@@ -188,6 +188,50 @@
           }
         ]
       ]
+    },
+    "split artigos": {
+      "main": [
+        [
+          {
+            "node": "buscar conteudo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar conteudo": {
+      "main": [
+        [
+          {
+            "node": "extrair texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "extrair texto": {
+      "main": [
+        [
+          {
+            "node": "gerar embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gerar embedding": {
+      "main": [
+        [
+          {
+            "node": "upsert kb_artigos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "pinData": {},

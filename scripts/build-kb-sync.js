@@ -159,9 +159,13 @@ return [{ json: { gravados } }];`);
 
 // (demais nós nas próximas tasks)
 
-// conexões (completadas na Task 4)
+// conexões
 connect('Start', 'listar artigos');
 connect('listar artigos', 'split artigos');
+connect('split artigos', 'buscar conteudo');
+connect('buscar conteudo', 'extrair texto');
+connect('extrair texto', 'gerar embedding');
+connect('gerar embedding', 'upsert kb_artigos');
 
 const wf = {
   name: 'Supervisor IA - KB Sync',

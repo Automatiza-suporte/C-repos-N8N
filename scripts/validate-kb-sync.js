@@ -76,5 +76,16 @@ if (up) {
   check('montarLinha: sem vetor => embedding null', linha({ id: 7 }, null).embedding === null);
 }
 
+// Task 4 — conexões
+const C = out.connections;
+function liga(de, para, idx) { const s = C[de] && C[de].main && C[de].main[idx || 0]; return Array.isArray(s) && s.some(x => x.node === para); }
+check('Start -> listar artigos', liga('Start', 'listar artigos'));
+check('listar artigos -> split artigos', liga('listar artigos', 'split artigos'));
+check('split artigos -> buscar conteudo', liga('split artigos', 'buscar conteudo'));
+check('buscar conteudo -> extrair texto', liga('buscar conteudo', 'extrair texto'));
+check('extrair texto -> gerar embedding', liga('extrair texto', 'gerar embedding'));
+check('gerar embedding -> upsert kb_artigos', liga('gerar embedding', 'upsert kb_artigos'));
+check('todos destinos existem', (() => { const nomes = new Set(out.nodes.map(n => n.name)); for (const de of Object.keys(C)) for (const t of Object.keys(C[de])) for (const g of C[de][t]) for (const c of (g||[])) if (!nomes.has(c.node)) return false; return true; })());
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
