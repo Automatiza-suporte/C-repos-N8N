@@ -76,6 +76,65 @@
       ],
       "id": "kbav-portao-amostra",
       "name": "portao + amostra"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.movidesk.com/public/v1/tickets",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "12ecd294-f299-4e66-8639-21964f47eb68"
+            },
+            {
+              "name": "id",
+              "value": "={{ $json.ticket_id }}"
+            },
+            {
+              "name": "$select",
+              "value": "id"
+            },
+            {
+              "name": "$expand",
+              "value": "actions"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6000
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -800,
+        0
+      ],
+      "id": "kbav-mensagens",
+      "name": "buscar mensagens",
+      "retryOnFail": true,
+      "waitBetweenTries": 6000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction norm(s){ return String(s == null ? '' : s).trim().toLowerCase().replace(/\\s+/g, ' '); }\nfunction num(x){ const n = Number(x); return Number.isFinite(n) ? n : null; }\nfunction chunk2000(texto){\n  const s = String(texto == null ? '' : texto);\n  if (s.length <= 2000) return [s];\n  const partes = []; let resto = s;\n  while (resto.length > 2000) {\n    let corte = resto.lastIndexOf('\\n', 2000);\n    if (corte < 1000) corte = 2000;\n    partes.push(resto.slice(0, corte));\n    resto = resto.slice(corte);\n  }\n  if (resto.length) partes.push(resto);\n  return partes;\n}\nfunction htmlToText(html){\n  let s = String(html == null ? '' : html);\n  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');\n  s = s.replace(/<[^>]+>/g, ' ');\n  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '\"').replace(/&#39;/gi, \"'\").replace(/&amp;/gi, '&');\n  s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');\n  return s;\n}\nfunction extrairAcoes(resp){\n  let t = resp;\n  if (t && t.body) t = t.body;\n  if (Array.isArray(t)) t = t[0];\n  return (t && Array.isArray(t.actions)) ? t.actions : [];\n}\nfunction montarFala(transcricao, actions){\n  const linhas = [];\n  const tr = String(transcricao == null ? '' : transcricao).trim();\n  if (tr) linhas.push('[Transcrição da ligação]\\n' + tr);\n  for (const a of (actions || [])) {\n    const txt = htmlToText(a && a.description);\n    if (!txt) continue;\n    const autor = (a.createdBy && (a.createdBy.businessName || a.createdBy.name)) || 'desconhecido';\n    linhas.push('[' + autor + ']: ' + txt);\n  }\n  return linhas.join('\\n\\n').slice(0, 12000);\n}\n// ---fim helpers---\nconst base = $('portao + amostra').all().map(i => i.json);\nconst resp = $input.all().map(i => i.json);\nconst saida = [];\nfor (let i = 0; i < base.length; i++) {\n  const t = base[i];\n  const actions = extrairAcoes(resp[i]);\n  const fala = montarFala(t.transcricao_audio, actions);\n  if (!fala) continue;\n  saida.push({ json: {\n    ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref,\n    simmax: t.simmax, topk: t.topk, fala,\n    artigos_json: JSON.stringify((t.topk || []).map(a => ({ id: a.id, titulo: a.titulo, conteudo: a.conteudo_texto })))\n  } });\n}\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        0
+      ],
+      "id": "kbav-montar-fala",
+      "name": "montar fala"
     }
   ],
   "connections": {

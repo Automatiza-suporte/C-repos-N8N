@@ -67,5 +67,28 @@ if (pa) {
   check('selecionarAmostra: ninguém qualifica => []', sel([{ ticket_id: '9', analista: 'Z', simmax: 0.01 }], 0.35, 0.3, slice).length === 0);
 }
 
+// Task 3 — buscar mensagens + montar fala
+const bm = byName['buscar mensagens'];
+check('buscar mensagens: HTTP GET /tickets com $expand=actions', bm && bm.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(bm.parameters).includes('/public/v1/tickets') && JSON.stringify(bm.parameters).includes('actions'));
+check('buscar mensagens: throttle 6s', bm && JSON.stringify(bm.parameters).includes('"batchInterval":6000'));
+const mf = byName['montar fala'];
+check('montar fala existe (Code)', !!mf && mf.type === 'n8n-nodes-base.code');
+if (mf) {
+  const helpers = mf.parameters.jsCode.split('// ---fim helpers---')[0];
+  const ext = new Function(helpers + '\n;return extrairAcoes(arguments[0]);');
+  check('extrairAcoes: pega actions do ticket (array)', ext([{ id: 1, actions: [{ description: 'x' }] }]).length === 1);
+  check('extrairAcoes: pega actions via body', ext({ body: { id: 1, actions: [{ description: 'x' }, { description: 'y' }] } }).length === 2);
+  check('extrairAcoes: resposta ruim => []', ext({ foo: 1 }).length === 0);
+  const fala = new Function(helpers + '\n;return montarFala(arguments[0], arguments[1]);');
+  const f = fala('alô cliente', [ { description: '<p>Reinicie o <b>PDV</b></p>', createdBy: { businessName: 'Ana' } }, { description: '   ' } ]);
+  check('montarFala: inclui transcrição rotulada', f.indexOf('[Transcrição da ligação]') !== -1 && f.indexOf('alô cliente') !== -1);
+  check('montarFala: inclui mensagem do autor sem HTML', f.indexOf('[Ana]: Reinicie o PDV') !== -1);
+  check('montarFala: ignora ação vazia', f.split('[Ana]').length === 2);
+  check('montarFala: sem nada => ""', fala('', []) === '');
+  const h2t = new Function(helpers + '\n;return htmlToText(arguments[0]);');
+  check('htmlToText: <br/> e <br /> viram quebra', h2t('a<br/>b<br />c').split('\n').length === 3);
+  check('htmlToText: não faz double-decode de entidade pré-codificada', h2t('&amp;lt;') === '&lt;');
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

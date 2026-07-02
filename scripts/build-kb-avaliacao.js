@@ -138,6 +138,60 @@ return amostra.map(t => ({ json: {
   topk: t.topk.map(a => ({ id: a.id, titulo: a.titulo, sim: a.sim, conteudo_texto: String(a.conteudo_texto || '').slice(0, 1500) }))
 } }));`);
 
+// buscar mensagens — ações do ticket via API (throttle 10/min = 6s)
+add({
+  parameters: {
+    method: 'GET', url: 'https://api.movidesk.com/public/v1/tickets',
+    sendQuery: true,
+    queryParameters: { parameters: [
+      { name: 'token', value: MOVIDESK_TOKEN },
+      { name: 'id', value: '={{ $json.ticket_id }}' },
+      { name: '$select', value: 'id' },
+      { name: '$expand', value: 'actions' }
+    ] },
+    options: { batching: { batch: { batchSize: 1, batchInterval: 6000 } } }
+  },
+  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-800, 0],
+  id: 'kbav-mensagens', name: 'buscar mensagens', retryOnFail: true, waitBetweenTries: 6000, onError: 'continueRegularOutput'
+});
+
+// montar fala — transcrição + mensagens do ticket, montando o texto a ser julgado
+codeNode('montar fala', [-600, 0], HELPERS +
+`function extrairAcoes(resp){
+  let t = resp;
+  if (t && t.body) t = t.body;
+  if (Array.isArray(t)) t = t[0];
+  return (t && Array.isArray(t.actions)) ? t.actions : [];
+}
+function montarFala(transcricao, actions){
+  const linhas = [];
+  const tr = String(transcricao == null ? '' : transcricao).trim();
+  if (tr) linhas.push('[Transcrição da ligação]\\n' + tr);
+  for (const a of (actions || [])) {
+    const txt = htmlToText(a && a.description);
+    if (!txt) continue;
+    const autor = (a.createdBy && (a.createdBy.businessName || a.createdBy.name)) || 'desconhecido';
+    linhas.push('[' + autor + ']: ' + txt);
+  }
+  return linhas.join('\\n\\n').slice(0, 12000);
+}
+// ---fim helpers---
+const base = $('portao + amostra').all().map(i => i.json);
+const resp = $input.all().map(i => i.json);
+const saida = [];
+for (let i = 0; i < base.length; i++) {
+  const t = base[i];
+  const actions = extrairAcoes(resp[i]);
+  const fala = montarFala(t.transcricao_audio, actions);
+  if (!fala) continue;
+  saida.push({ json: {
+    ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref,
+    simmax: t.simmax, topk: t.topk, fala,
+    artigos_json: JSON.stringify((t.topk || []).map(a => ({ id: a.id, titulo: a.titulo, conteudo: a.conteudo_texto })))
+  } });
+}
+return saida;`);
+
 // (demais nós nas próximas tasks)
 
 // conexões (completadas na Task 6)
