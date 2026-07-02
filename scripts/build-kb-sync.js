@@ -72,6 +72,38 @@ const entrada = $input.all().map(i => i.json);
 const arr = (entrada.length === 1 && Array.isArray(entrada[0])) ? entrada[0] : entrada;
 return normalizarArtigos(arr).map(a => ({ json: a }));`);
 
+// buscar conteudo — 1 chamada por artigo, throttle 10/min (batchInterval 6s)
+add({
+  parameters: {
+    method: 'GET', url: '=https://api.movidesk.com/public/v1/article/{{ $json.id }}/kb',
+    sendQuery: true,
+    queryParameters: { parameters: [ { name: 'token', value: MOVIDESK_TOKEN } ] },
+    options: { batching: { batch: { batchSize: 1, batchInterval: 6000 } } }
+  },
+  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-800, 0],
+  id: 'kbsync-conteudo', name: 'buscar conteudo', retryOnFail: true, waitBetweenTries: 6000, onError: 'continueRegularOutput'
+});
+
+// extrair texto — htmlToText + monta o texto para embedding, carregando os metadados do artigo
+codeNode('extrair texto', [-600, 0], HELPERS +
+`// ---fim helpers---
+const arts = $('split artigos').all().map(i => i.json);
+const respostas = $input.all().map(i => i.json);
+const saida = [];
+for (let i = 0; i < respostas.length; i++) {
+  const art = arts[i] || {};
+  const r = respostas[i] || {};
+  const html = (r && (r.contentHtml != null ? r.contentHtml : (r.body && r.body.contentHtml))) || '';
+  const texto = htmlToText(html);
+  if (!texto) continue; // artigo sem conteúdo utilizável
+  saida.push({ json: {
+    id: art.id, titulo: art.titulo, categorias: art.categorias, updated_movidesk: art.updated_movidesk,
+    conteudo_texto: texto,
+    embed_input: (String(art.titulo || '') + '\\n' + texto).slice(0, 8000)
+  } });
+}
+return saida;`);
+
 // (demais nós nas próximas tasks)
 
 // conexões (completadas na Task 4)

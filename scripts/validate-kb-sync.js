@@ -41,5 +41,21 @@ if (sp) {
   check('normalizarArtigos: resp não-array => []', norm({ foo: 1 }).length === 0);
 }
 
+// Task 2 — buscar conteudo + extrair texto
+const cont = byName['buscar conteudo'];
+check('buscar conteudo: HTTP GET /article/{id}/kb', cont && cont.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(cont.parameters).includes('/public/v1/article/') && JSON.stringify(cont.parameters).includes('/kb'));
+check('buscar conteudo: throttle 6s (10/min)', cont && JSON.stringify(cont.parameters).includes('"batchInterval":6000'));
+const ext = byName['extrair texto'];
+check('extrair texto existe (Code)', !!ext && ext.type === 'n8n-nodes-base.code');
+if (ext) {
+  const helpers = ext.parameters.jsCode.split('// ---fim helpers---')[0];
+  const h2t = new Function(helpers + '\n;return htmlToText(arguments[0]);');
+  check('htmlToText: remove tags', h2t('<p>Olá <b>mundo</b></p>').indexOf('<') === -1);
+  check('htmlToText: <br> e </p> viram quebra de linha', h2t('a<br>b</p>c').indexOf('\n') !== -1);
+  check('htmlToText: decodifica entidades', h2t('a&nbsp;&amp;&lt;b&gt;') === 'a &<b>');
+  check('htmlToText: colapsa espaços e apara', h2t('  <div>x    y</div>  ') === 'x y');
+  check('htmlToText: null => ""', h2t(null) === '');
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
