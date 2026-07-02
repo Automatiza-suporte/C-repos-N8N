@@ -8,9 +8,9 @@ const MYSQL = "const mysql = require('mysql');\nconst connection = mysql.createC
 const HELPERS = `
 function htmlToText(html){
   let s = String(html == null ? '' : html);
-  s = s.replace(/<\\s*(br|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');
+  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');
   s = s.replace(/<[^>]+>/g, ' ');
-  s = s.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'");
+  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, '&');
   s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');
   return s;
 }
@@ -58,7 +58,8 @@ add({
 codeNode('split artigos', [-1000, 0],
 `function normalizarArtigos(resp){
   let arr = resp;
-  if (arr && !Array.isArray(arr) && Array.isArray(arr.body)) arr = arr.body;
+  if (arr && !Array.isArray(arr) && arr.body != null) arr = arr.body;              // wrapper eventual do n8n
+  if (arr && !Array.isArray(arr) && Array.isArray(arr.items)) arr = arr.items;     // envelope paginado Movidesk {items:[...]}
   if (!Array.isArray(arr)) return [];
   return arr.filter(a => a && a.id != null).map(a => ({
     id: a.id,
@@ -69,8 +70,8 @@ codeNode('split artigos', [-1000, 0],
 }
 // ---fim helpers---
 const entrada = $input.all().map(i => i.json);
-const arr = (entrada.length === 1 && Array.isArray(entrada[0])) ? entrada[0] : entrada;
-return normalizarArtigos(arr).map(a => ({ json: a }));`);
+const payload = (entrada.length === 1) ? entrada[0] : entrada;
+return normalizarArtigos(payload).map(a => ({ json: a }));`);
 
 // buscar conteudo — 1 chamada por artigo, throttle 10/min (batchInterval 6s)
 add({
@@ -145,7 +146,9 @@ let gravados = 0;
 for (let i = 0; i < arts.length; i++) {
   const vetor = extrairVetor(embs[i]);
   if (!vetor) continue; // sem embedding => não grava
-  const l = montarLinha(arts[i], vetor);
+  const art = arts[i] || {};
+  if (art.id == null) continue;
+  const l = montarLinha(art, vetor);
   await q(
     \`INSERT INTO kb_artigos (id, titulo, categorias, conteudo_texto, embedding, updated_movidesk, atualizado_em)
      VALUES (?, ?, ?, ?, ?, ?, NOW())
@@ -156,8 +159,6 @@ for (let i = 0; i < arts.length; i++) {
 }
 connection.end();
 return [{ json: { gravados } }];`);
-
-// (demais nós nas próximas tasks)
 
 // conexões
 connect('Start', 'listar artigos');

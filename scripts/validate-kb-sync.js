@@ -39,6 +39,8 @@ if (sp) {
   check('normalizarArtigos: junta categorias', r[0].categorias === 'Suporte, TEF');
   check('normalizarArtigos: mapeia titulo/updated', r[0].titulo === 'Config TEF' && r[0].updated_movidesk === '2026-06-01T10:00:00Z');
   check('normalizarArtigos: resp não-array => []', norm({ foo: 1 }).length === 0);
+  check('normalizarArtigos: desembrulha envelope {items:[...]}', norm({ pageSize: 10, items: [{ id: 5, title: 'X', categories: ['A'] }] }).length === 1);
+  check('normalizarArtigos: desembrulha body.items', norm({ body: { items: [{ id: 7, title: 'Y' }] } }).length === 1);
 }
 
 // Task 2 — buscar conteudo + extrair texto
@@ -55,6 +57,8 @@ if (ext) {
   check('htmlToText: decodifica entidades', h2t('a&nbsp;&amp;&lt;b&gt;') === 'a &<b>');
   check('htmlToText: colapsa espaços e apara', h2t('  <div>x    y</div>  ') === 'x y');
   check('htmlToText: null => ""', h2t(null) === '');
+  check('htmlToText: <br/> e <br /> viram quebra', h2t('a<br/>b<br />c').split('\n').length === 3);
+  check('htmlToText: não faz double-decode de entidade pré-codificada', h2t('&amp;lt;') === '&lt;');
 }
 
 // Task 3 — embedding + upsert
