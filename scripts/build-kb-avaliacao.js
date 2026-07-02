@@ -262,6 +262,108 @@ for (let i = 0; i < fontes.length; i++) {
 connection.end();
 return saida;`);
 
+// preparar envio — monta alertas (só parcial/divergente), dedup, chunk
+codeNode('preparar envio', [50, 0], HELPERS +
+`function ativos(mapa){ return (mapa || []).filter(m => (m.ativo == null || m.ativo === 'S') && m.webhook_url); }
+function analistaDe(mapa, nome){
+  const r = ativos(mapa).find(m => m.papel === 'analista' && norm(m.nome_normalizado) === norm(nome));
+  return r ? { papel: 'analista', destinatarioNome: r.nome_normalizado, webhook_url: r.webhook_url } : null;
+}
+function supervisoresDe(mapa, equipe){
+  return ativos(mapa).filter(m => m.papel === 'supervisor' && norm(m.equipe) === norm(equipe))
+    .map(m => ({ papel: 'supervisor', destinatarioNome: m.nome_normalizado, webhook_url: m.webhook_url }));
+}
+function montarAlertas(avaliacoes, mapa){
+  const saida = [];
+  for (const t of (avaliacoes || [])) {
+    const v = norm(t.veredito);
+    if (v !== 'parcial' && v !== 'divergente') continue;
+    const dataRef = String(t.data_ref || '').slice(0, 10);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dataRef)) continue;
+    const analista = String(t.analista == null ? '' : t.analista).trim();
+    const content = [
+      '📚 Conformidade com a KB — Ticket #' + t.ticket_id,
+      '👤 Responsável: ' + (analista || 'não informado') + '   🏢 Equipe: ' + String(t.equipe == null ? '' : t.equipe).trim(),
+      '🔎 Veredito: ' + v.toUpperCase(),
+      '📄 Artigo de referência: ' + (t.artigo_titulo || 'n/d') + (t.artigo_id ? ' (#' + t.artigo_id + ')' : ''),
+      '📝 O que divergiu: ' + (String(t.justificativa || '').trim() || 'não informado')
+    ].join('\\n');
+    const destinos = [];
+    const ana = analistaDe(mapa, analista);
+    if (ana) destinos.push(ana);
+    for (const s of supervisoresDe(mapa, t.equipe)) destinos.push(s);
+    const vistosWebhook = new Set();
+    for (const d of destinos) {
+      if (vistosWebhook.has(d.webhook_url)) continue; vistosWebhook.add(d.webhook_url);
+      const destinatario = String(t.ticket_id) + '::' + d.papel + '::' + d.destinatarioNome;
+      saida.push({ tipo: 'kb_divergencia', destinatario, data_ref: dataRef, webhook_url: d.webhook_url, content });
+    }
+  }
+  return saida;
+}
+function keyOf(data_ref, tipo, destinatario){ return String(data_ref == null ? '' : data_ref).slice(0,10) + '|' + tipo + '|' + destinatario; }
+function filtrarPendentes(entrada, jaEnviados){
+  const visto = new Set((jaEnviados || []).map(r => keyOf(r.data_ref, r.tipo, r.destinatario)));
+  return (entrada || []).filter(m => !visto.has(keyOf(m.data_ref, m.tipo, m.destinatario)));
+}
+// ---fim helpers---
+` + MYSQL +
+`function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
+const avaliacoes = $('registrar avaliacao').all().map(i => i.json);
+const mapa = await q("SELECT nome_normalizado, equipe, papel, webhook_url, ativo FROM colaborador_discord WHERE ativo = 'S'", []);
+const alertas = montarAlertas(avaliacoes, mapa);
+if (!alertas.length) { connection.end(); return []; }
+const jaEnviados = await q("SELECT DATE_FORMAT(data_ref, '%Y-%m-%d') AS data_ref, tipo, destinatario FROM discord_envios WHERE tipo = 'kb_divergencia'", []);
+connection.end();
+const pendentes = filtrarPendentes(alertas, jaEnviados);
+const saida = [];
+for (const m of pendentes) {
+  const partes = chunk2000(m.content);
+  partes.forEach((p, idx) => saida.push({ json: { tipo: m.tipo, destinatario: m.destinatario, data_ref: m.data_ref, webhook_url: m.webhook_url, content: p, parte: idx + 1, total_partes: partes.length } }));
+}
+return saida;`);
+
+// POST Discord (idêntico ao B3)
+add({
+  parameters: {
+    method: 'POST', url: '={{ $json.webhook_url }}',
+    sendBody: true, specifyBody: 'json',
+    jsonBody: '={{ JSON.stringify({ content: $json.content }) }}',
+    options: { batching: { batch: { batchSize: 1, batchInterval: 1200 } }, response: { response: { fullResponse: true } } }
+  },
+  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [270, 0],
+  id: 'kbav-post', name: 'POST Discord', retryOnFail: true, waitBetweenTries: 3000, onError: 'continueRegularOutput'
+});
+
+// registrar envio — INSERT IGNORE só dos grupos 2xx (idêntico ao B3)
+codeNode('registrar envio', [490, 0],
+`function decidirRegistros(posts, fontesAll){
+  const grupos = {};
+  for (let i = 0; i < posts.length; i++) {
+    const resp = (posts[i] && posts[i].json) || {};
+    const sc = resp.statusCode;
+    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false;
+    const src = ((fontesAll[i] || {}).json) || {};
+    if (!src.tipo || !src.destinatario || !src.data_ref) continue;
+    const k = src.data_ref + '|' + src.tipo + '|' + src.destinatario;
+    if (!grupos[k]) grupos[k] = { data_ref: src.data_ref, tipo: src.tipo, destinatario: src.destinatario, todasOk: true };
+    if (!ok) grupos[k].todasOk = false;
+  }
+  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ data_ref: g.data_ref, tipo: g.tipo, destinatario: g.destinatario }));
+}
+// ---fim helpers---
+` + MYSQL +
+`const posts = $input.all();
+const fontesAll = $('preparar envio').all();
+const registros = decidirRegistros(posts, fontesAll);
+for (const r of registros) {
+  await new Promise((resolve, reject) => connection.query(
+    "INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (?, ?, ?, NOW())",
+    [r.data_ref, r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));
+}
+connection.end();
+return $input.all();`);
+
 // (demais nós nas próximas tasks)
 
 // conexões (completadas na Task 6)

@@ -114,5 +114,43 @@ if (ra) {
   check('dadosArtigo: topk vazio => nulos', da([], 5).artigo_id === null);
 }
 
+// Task 5 — preparar envio + POST + registrar envio
+const pe = byName['preparar envio'];
+const post = byName['POST Discord'];
+const re = byName['registrar envio'];
+check('preparar envio existe (Code)', !!pe && pe.type === 'n8n-nodes-base.code');
+check('preparar envio consulta discord_envios (kb_divergencia)', pe && pe.parameters.jsCode.includes('discord_envios') && pe.parameters.jsCode.includes("tipo = 'kb_divergencia'"));
+check('preparar envio trunca 2000 (chunk2000)', pe && pe.parameters.jsCode.includes('chunk2000'));
+check('POST Discord é httpRequest p/ webhook_url', post && post.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(post.parameters).includes('webhook_url'));
+check('POST Discord continua em erro + retry + fullResponse', post && post.onError === 'continueRegularOutput' && post.retryOnFail === true && JSON.stringify(post.parameters.options).includes('fullResponse'));
+check('registrar envio INSERT IGNORE em discord_envios', re && re.parameters.jsCode.includes('INSERT IGNORE') && re.parameters.jsCode.includes('discord_envios'));
+if (pe) {
+  const helpers = pe.parameters.jsCode.split('// ---fim helpers---')[0];
+  const montar = new Function(helpers + '\n;return montarAlertas(arguments[0], arguments[1]);');
+  const mapa = [
+    { nome_normalizado: 'ana', papel: 'analista', equipe: 'Fiscal', webhook_url: 'http://w/ana', ativo: 'S' },
+    { nome_normalizado: 'sup', papel: 'supervisor', equipe: 'Fiscal', webhook_url: 'http://w/sup', ativo: 'S' }
+  ];
+  const base = { ticket_id: 100, analista: 'ana', equipe: 'Fiscal', data_ref: '2026-07-01', artigo_id: 5, artigo_titulo: 'T5', justificativa: 'faltou passo' };
+  const rConf = montar([Object.assign({}, base, { veredito: 'conforme' })], mapa);
+  check('montarAlertas: conforme NÃO alerta', rConf.length === 0);
+  const rDiv = montar([Object.assign({}, base, { veredito: 'divergente' })], mapa);
+  check('montarAlertas: divergente alerta analista+supervisor', rDiv.length === 2 && rDiv.some(x => x.destinatario === '100::analista::ana') && rDiv.some(x => x.destinatario === '100::supervisor::sup'));
+  check('montarAlertas: tipo kb_divergencia + conteúdo', rDiv[0].tipo === 'kb_divergencia' && rDiv[0].content.includes('Ticket #100') && rDiv[0].content.includes('DIVERGENTE') && rDiv[0].content.includes('T5'));
+  const rPar = montar([Object.assign({}, base, { veredito: 'parcial' })], mapa);
+  check('montarAlertas: parcial também alerta', rPar.length === 2);
+  const filtrar = new Function(helpers + '\n;return filtrarPendentes(arguments[0], arguments[1]);');
+  const ent = [ { data_ref: '2026-07-01', tipo: 'kb_divergencia', destinatario: '100::analista::ana' } ];
+  check('filtrarPendentes: já enviado => pulado', filtrar(ent, [{ data_ref: '2026-07-01', tipo: 'kb_divergencia', destinatario: '100::analista::ana' }]).length === 0);
+  check('filtrarPendentes: novo => mantém', filtrar(ent, []).length === 1);
+}
+if (re) {
+  const regHelpers = re.parameters.jsCode.split('// ---fim helpers---')[0];
+  const decidir = new Function(regHelpers + '\n;return decidirRegistros(arguments[0], arguments[1]);');
+  const fontes = [ { json: { tipo: 'kb_divergencia', destinatario: '100::analista::ana', data_ref: '2026-07-01' } } ];
+  check('decidirRegistros: 2xx registra', decidir([{ json: { statusCode: 204 } }], fontes).length === 1);
+  check('decidirRegistros: 5xx não registra', decidir([{ json: { statusCode: 500 } }], fontes).length === 0);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');

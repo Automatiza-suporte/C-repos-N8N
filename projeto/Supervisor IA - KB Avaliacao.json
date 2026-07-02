@@ -190,6 +190,65 @@
       ],
       "id": "kbav-registrar-avaliacao",
       "name": "registrar avaliacao"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction norm(s){ return String(s == null ? '' : s).trim().toLowerCase().replace(/\\s+/g, ' '); }\nfunction num(x){ const n = Number(x); return Number.isFinite(n) ? n : null; }\nfunction chunk2000(texto){\n  const s = String(texto == null ? '' : texto);\n  if (s.length <= 2000) return [s];\n  const partes = []; let resto = s;\n  while (resto.length > 2000) {\n    let corte = resto.lastIndexOf('\\n', 2000);\n    if (corte < 1000) corte = 2000;\n    partes.push(resto.slice(0, corte));\n    resto = resto.slice(corte);\n  }\n  if (resto.length) partes.push(resto);\n  return partes;\n}\nfunction htmlToText(html){\n  let s = String(html == null ? '' : html);\n  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');\n  s = s.replace(/<[^>]+>/g, ' ');\n  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '\"').replace(/&#39;/gi, \"'\").replace(/&amp;/gi, '&');\n  s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');\n  return s;\n}\nfunction ativos(mapa){ return (mapa || []).filter(m => (m.ativo == null || m.ativo === 'S') && m.webhook_url); }\nfunction analistaDe(mapa, nome){\n  const r = ativos(mapa).find(m => m.papel === 'analista' && norm(m.nome_normalizado) === norm(nome));\n  return r ? { papel: 'analista', destinatarioNome: r.nome_normalizado, webhook_url: r.webhook_url } : null;\n}\nfunction supervisoresDe(mapa, equipe){\n  return ativos(mapa).filter(m => m.papel === 'supervisor' && norm(m.equipe) === norm(equipe))\n    .map(m => ({ papel: 'supervisor', destinatarioNome: m.nome_normalizado, webhook_url: m.webhook_url }));\n}\nfunction montarAlertas(avaliacoes, mapa){\n  const saida = [];\n  for (const t of (avaliacoes || [])) {\n    const v = norm(t.veredito);\n    if (v !== 'parcial' && v !== 'divergente') continue;\n    const dataRef = String(t.data_ref || '').slice(0, 10);\n    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dataRef)) continue;\n    const analista = String(t.analista == null ? '' : t.analista).trim();\n    const content = [\n      '📚 Conformidade com a KB — Ticket #' + t.ticket_id,\n      '👤 Responsável: ' + (analista || 'não informado') + '   🏢 Equipe: ' + String(t.equipe == null ? '' : t.equipe).trim(),\n      '🔎 Veredito: ' + v.toUpperCase(),\n      '📄 Artigo de referência: ' + (t.artigo_titulo || 'n/d') + (t.artigo_id ? ' (#' + t.artigo_id + ')' : ''),\n      '📝 O que divergiu: ' + (String(t.justificativa || '').trim() || 'não informado')\n    ].join('\\n');\n    const destinos = [];\n    const ana = analistaDe(mapa, analista);\n    if (ana) destinos.push(ana);\n    for (const s of supervisoresDe(mapa, t.equipe)) destinos.push(s);\n    const vistosWebhook = new Set();\n    for (const d of destinos) {\n      if (vistosWebhook.has(d.webhook_url)) continue; vistosWebhook.add(d.webhook_url);\n      const destinatario = String(t.ticket_id) + '::' + d.papel + '::' + d.destinatarioNome;\n      saida.push({ tipo: 'kb_divergencia', destinatario, data_ref: dataRef, webhook_url: d.webhook_url, content });\n    }\n  }\n  return saida;\n}\nfunction keyOf(data_ref, tipo, destinatario){ return String(data_ref == null ? '' : data_ref).slice(0,10) + '|' + tipo + '|' + destinatario; }\nfunction filtrarPendentes(entrada, jaEnviados){\n  const visto = new Set((jaEnviados || []).map(r => keyOf(r.data_ref, r.tipo, r.destinatario)));\n  return (entrada || []).filter(m => !visto.has(keyOf(m.data_ref, m.tipo, m.destinatario)));\n}\n// ---fim helpers---\nconst mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nfunction q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }\nconst avaliacoes = $('registrar avaliacao').all().map(i => i.json);\nconst mapa = await q(\"SELECT nome_normalizado, equipe, papel, webhook_url, ativo FROM colaborador_discord WHERE ativo = 'S'\", []);\nconst alertas = montarAlertas(avaliacoes, mapa);\nif (!alertas.length) { connection.end(); return []; }\nconst jaEnviados = await q(\"SELECT DATE_FORMAT(data_ref, '%Y-%m-%d') AS data_ref, tipo, destinatario FROM discord_envios WHERE tipo = 'kb_divergencia'\", []);\nconnection.end();\nconst pendentes = filtrarPendentes(alertas, jaEnviados);\nconst saida = [];\nfor (const m of pendentes) {\n  const partes = chunk2000(m.content);\n  partes.forEach((p, idx) => saida.push({ json: { tipo: m.tipo, destinatario: m.destinatario, data_ref: m.data_ref, webhook_url: m.webhook_url, content: p, parte: idx + 1, total_partes: partes.length } }));\n}\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        50,
+        0
+      ],
+      "id": "kbav-preparar-envio",
+      "name": "preparar envio"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhook_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.content }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        270,
+        0
+      ],
+      "id": "kbav-post",
+      "name": "POST Discord",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function decidirRegistros(posts, fontesAll){\n  const grupos = {};\n  for (let i = 0; i < posts.length; i++) {\n    const resp = (posts[i] && posts[i].json) || {};\n    const sc = resp.statusCode;\n    const ok = (typeof sc === 'number') ? (sc >= 200 && sc < 300) : false;\n    const src = ((fontesAll[i] || {}).json) || {};\n    if (!src.tipo || !src.destinatario || !src.data_ref) continue;\n    const k = src.data_ref + '|' + src.tipo + '|' + src.destinatario;\n    if (!grupos[k]) grupos[k] = { data_ref: src.data_ref, tipo: src.tipo, destinatario: src.destinatario, todasOk: true };\n    if (!ok) grupos[k].todasOk = false;\n  }\n  return Object.values(grupos).filter(g => g.todasOk).map(g => ({ data_ref: g.data_ref, tipo: g.tipo, destinatario: g.destinatario }));\n}\n// ---fim helpers---\nconst mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nconst posts = $input.all();\nconst fontesAll = $('preparar envio').all();\nconst registros = decidirRegistros(posts, fontesAll);\nfor (const r of registros) {\n  await new Promise((resolve, reject) => connection.query(\n    \"INSERT IGNORE INTO discord_envios (data_ref, tipo, destinatario, enviado_em) VALUES (?, ?, ?, NOW())\",\n    [r.data_ref, r.tipo, r.destinatario], (e, x) => e ? reject(e) : resolve(x)));\n}\nconnection.end();\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        490,
+        0
+      ],
+      "id": "kbav-registrar-envio",
+      "name": "registrar envio"
     }
   ],
   "connections": {
