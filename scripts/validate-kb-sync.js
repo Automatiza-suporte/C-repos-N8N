@@ -59,6 +59,7 @@ if (ext) {
   const art = ma({ id: 9, title: 'T', categories: ['A', 'B'], contentText: 'plano', contentHtml: '<p>html</p>', updatedDate: '2026-06-01T10:00:00Z' });
   check('montarArtigo: prefere contentText', art.conteudo_texto === 'plano');
   check('montarArtigo: junta categorias (array)', art.categorias === 'A, B');
+  check('montarArtigo: categorias como array de objetos {name}', ma({ id: 9, title: 'T', contentText: 'x', categories: [{ id: 1, name: '09-NOVIDADES' }, { id: 2, name: 'TEF' }] }).categorias === '09-NOVIDADES, TEF');
   check('montarArtigo: mapeia updatedDate', art.updated_movidesk === '2026-06-01T10:00:00Z');
   check('montarArtigo: fallback htmlToText quando sem contentText', ma({ id: 9, title: 'T', contentHtml: '<p>oi</p>' }).conteudo_texto === 'oi');
   check('montarArtigo: via body wrapper', ma({ body: { id: 9, contentText: 'x' } }).id === 9);

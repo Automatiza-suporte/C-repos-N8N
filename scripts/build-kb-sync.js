@@ -81,7 +81,9 @@ codeNode('extrair texto', [-600, 0], HELPERS +
   if (!r || r.id == null) return null;
   const texto = (typeof r.contentText === 'string' && r.contentText.trim()) ? r.contentText : htmlToText(r.contentHtml);
   if (!texto) return null;
-  const categorias = Array.isArray(r.categories) ? r.categories.join(', ') : String(r.categories == null ? '' : r.categories);
+  const categorias = Array.isArray(r.categories)
+    ? r.categories.map(c => (c && typeof c === 'object') ? String(c.name || c.title || '') : String(c)).filter(Boolean).join(', ')
+    : String(r.categories == null ? '' : r.categories);
   return {
     id: r.id,
     titulo: String(r.title == null ? '' : r.title),
