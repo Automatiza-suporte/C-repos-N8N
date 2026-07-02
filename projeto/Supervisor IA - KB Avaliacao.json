@@ -1,0 +1,101 @@
+{
+  "name": "Supervisor IA - KB Avaliacao",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 6,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1600,
+        0
+      ],
+      "id": "kbav-start",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "jsCode": "const mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\nfunction q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }\nconst tickets = await q(\n  `SELECT ticket_id,\n          COALESCE(NULLIF(TRIM(responsavel_ticket), ''), responsavel) AS analista,\n          TRIM(COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)) AS equipe,\n          DATE_FORMAT(data_finalizacao, '%Y-%m-%d') AS data_ref,\n          resumo, transcricao_audio\n   FROM ticket_analise_ia\n   WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY`, []);\nconnection.end();\nif (!tickets.length) return [];\nreturn tickets.map(t => ({ json: {\n  ticket_id: String(t.ticket_id), analista: t.analista, equipe: t.equipe, data_ref: t.data_ref,\n  transcricao_audio: t.transcricao_audio || '',\n  embed_input: (String(t.resumo || '') + '\\n' + String(t.transcricao_audio || '')).slice(0, 8000)\n} }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1400,
+        0
+      ],
+      "id": "kbav-carregar-pool",
+      "name": "carregar pool"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"text-embedding-3-small\", input: $json.embed_input }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1200,
+        0
+      ],
+      "id": "kbav-embed",
+      "name": "embeddar atendimento",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "openAiApi": {
+          "id": "2Vtd23TybQm9YpmU",
+          "name": "OpenAI account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "carregar pool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "carregar pool": {
+      "main": [
+        [
+          {
+            "node": "embeddar atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
