@@ -86,6 +86,58 @@ add({
   credentials: { openAiApi: { id: '2Vtd23TybQm9YpmU', name: 'OpenAI account' } }
 });
 
+// portao + amostra — cosseno vs kb_artigos, qualifica >= TAU, amostra TAXA por analista (min 1)
+codeNode('portao + amostra', [-1000, 0], HELPERS +
+`function dot(a,b){ let s=0; const n=Math.min(a.length,b.length); for(let i=0;i<n;i++) s+=a[i]*b[i]; return s; }
+function normVec(a){ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*a[i]; return Math.sqrt(s); }
+function cosine(a,b){ if(!Array.isArray(a)||!Array.isArray(b)||!a.length||!b.length) return -1; const na=normVec(a), nb=normVec(b); if(na===0||nb===0) return -1; return dot(a,b)/(na*nb); }
+function cosineTopK(vec, artigos, k){
+  const scored = (artigos||[]).map(a => ({ id: a.id, titulo: a.titulo, conteudo_texto: a.conteudo_texto, sim: cosine(vec, a.embedding) })).filter(x => x.sim > -1);
+  scored.sort((x,y) => y.sim - x.sim);
+  return scored.slice(0, k || 3);
+}
+function selecionarAmostra(pool, tau, taxa, picker){
+  const qualificados = (pool||[]).filter(t => typeof t.simmax === 'number' && t.simmax >= tau);
+  const porAnalista = {};
+  for (const t of qualificados){ const k = norm(t.analista); (porAnalista[k] = porAnalista[k] || []).push(t); }
+  const out = [];
+  for (const k of Object.keys(porAnalista)){
+    const arr = porAnalista[k];
+    const n = Math.max(1, Math.ceil(arr.length * taxa));
+    const escolhidos = picker ? picker(arr, n) : arr.slice(0, n);
+    for (const t of escolhidos) out.push(t);
+  }
+  return out;
+}
+// ---fim helpers---
+` + MYSQL +
+`const TAU = ${TAU}, TAXA = ${TAXA}, TOPK = ${TOPK};
+function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
+const rows = await q("SELECT id, titulo, conteudo_texto, embedding FROM kb_artigos WHERE embedding IS NOT NULL", []);
+connection.end();
+const artigos = rows.map(r => { let emb = r.embedding; if (typeof emb === 'string') { try { emb = JSON.parse(emb); } catch(e) { emb = null; } } return { id: r.id, titulo: r.titulo, conteudo_texto: r.conteudo_texto, embedding: emb }; }).filter(a => Array.isArray(a.embedding));
+
+const poolBase = $('carregar pool').all().map(i => i.json);
+const embs = $input.all().map(i => i.json);
+const pool = [];
+for (let i = 0; i < poolBase.length; i++) {
+  const t = poolBase[i];
+  const er = embs[i] || {};
+  const d = er.data || (er.body && er.body.data);
+  const vec = (Array.isArray(d) && d[0] && Array.isArray(d[0].embedding)) ? d[0].embedding : null;
+  if (!vec) continue;
+  const topk = cosineTopK(vec, artigos, TOPK);
+  const simmax = topk.length ? topk[0].sim : -1;
+  pool.push(Object.assign({}, t, { simmax, topk }));
+}
+function shuffle(arr, n){ const a = arr.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = a[i]; a[i] = a[j]; a[j] = tmp; } return a.slice(0, n); }
+const amostra = selecionarAmostra(pool, TAU, TAXA, shuffle);
+return amostra.map(t => ({ json: {
+  ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref,
+  transcricao_audio: t.transcricao_audio, simmax: t.simmax,
+  topk: t.topk.map(a => ({ id: a.id, titulo: a.titulo, sim: a.sim, conteudo_texto: String(a.conteudo_texto || '').slice(0, 1500) }))
+} }));`);
+
 // (demais nós nas próximas tasks)
 
 // conexões (completadas na Task 6)

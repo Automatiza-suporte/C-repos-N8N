@@ -36,5 +36,36 @@ const eb = byName['embeddar atendimento'];
 check('embeddar: POST OpenAI embeddings', eb && eb.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(eb.parameters).includes('/v1/embeddings') && JSON.stringify(eb.parameters).includes('text-embedding-3-small'));
 check('embeddar: credencial openAiApi', eb && eb.credentials && eb.credentials.openAiApi && eb.credentials.openAiApi.id === '2Vtd23TybQm9YpmU');
 
+// Task 2 — portao + amostra
+const pa = byName['portao + amostra'];
+check('portao + amostra existe (Code)', !!pa && pa.type === 'n8n-nodes-base.code');
+check('portao: lê kb_artigos com embedding', pa && pa.parameters.jsCode.includes('kb_artigos') && pa.parameters.jsCode.includes('embedding IS NOT NULL'));
+if (pa) {
+  const helpers = pa.parameters.jsCode.split('// ---fim helpers---')[0];
+  const topk = new Function(helpers + '\n;return cosineTopK(arguments[0], arguments[1], arguments[2]);');
+  const arts = [ { id: 1, titulo: 'A', conteudo_texto: 'ca', embedding: [1, 0, 0] }, { id: 2, titulo: 'B', conteudo_texto: 'cb', embedding: [0, 1, 0] }, { id: 3, titulo: 'C', conteudo_texto: 'cc', embedding: [0.9, 0.1, 0] } ];
+  const r = topk([1, 0, 0], arts, 2);
+  check('cosineTopK: ordena por similaridade desc', r.length === 2 && r[0].id === 1 && r[1].id === 3);
+  check('cosineTopK: similaridade do idêntico ~1', Math.abs(r[0].sim - 1) < 1e-9);
+  check('cosineTopK: vetor de consulta vazio => nada retorna', topk([], arts, 2).length === 0);
+  check('cosineTopK: artigo com embedding vazio é ignorado (sim=-1 filtrado)', topk([1,0,0], [{ id: 9, embedding: [] }], 3).length === 0);
+
+  const sel = new Function(helpers + '\n;return selecionarAmostra(arguments[0], arguments[1], arguments[2], arguments[3]);');
+  const slice = (arr, n) => arr.slice(0, n);
+  const pool = [
+    { ticket_id: '1', analista: 'Ana', simmax: 0.5 }, { ticket_id: '2', analista: 'Ana', simmax: 0.4 },
+    { ticket_id: '3', analista: 'Ana', simmax: 0.10 }, // abaixo de TAU
+    { ticket_id: '4', analista: 'Bob', simmax: 0.9 }
+  ];
+  const amostra = sel(pool, 0.35, 0.3, slice);
+  const anas = amostra.filter(x => x.analista === 'Ana');
+  const bobs = amostra.filter(x => x.analista === 'Bob');
+  check('selecionarAmostra: descarta abaixo de TAU', !amostra.some(x => x.ticket_id === '3'));
+  check('selecionarAmostra: Ana 2 qualificados => ceil(0.6)=1', anas.length === 1);
+  check('selecionarAmostra: Bob 1 qualificado => min 1', bobs.length === 1);
+  check('selecionarAmostra: pool vazio => []', sel([], 0.35, 0.3, slice).length === 0);
+  check('selecionarAmostra: ninguém qualifica => []', sel([{ ticket_id: '9', analista: 'Z', simmax: 0.01 }], 0.35, 0.3, slice).length === 0);
+}
+
 if (fails.length) { console.log('\n' + fails.length + ' falha(s)'); process.exit(1); }
 console.log('\nTODAS as verificações passaram');
