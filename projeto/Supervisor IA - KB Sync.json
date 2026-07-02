@@ -1,0 +1,113 @@
+{
+  "name": "Supervisor IA - KB Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 3
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1400,
+        0
+      ],
+      "id": "kbsync-start",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.movidesk.com/public/v1/kb/article",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "12ecd294-f299-4e66-8639-21964f47eb68"
+            },
+            {
+              "name": "status",
+              "value": "1"
+            },
+            {
+              "name": "pageSize",
+              "value": "1000"
+            },
+            {
+              "name": "page",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1200,
+        0
+      ],
+      "id": "kbsync-listar",
+      "name": "listar artigos",
+      "retryOnFail": true,
+      "waitBetweenTries": 6000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function normalizarArtigos(resp){\n  let arr = resp;\n  if (arr && !Array.isArray(arr) && Array.isArray(arr.body)) arr = arr.body;\n  if (!Array.isArray(arr)) return [];\n  return arr.filter(a => a && a.id != null).map(a => ({\n    id: a.id,\n    titulo: String(a.title == null ? '' : a.title),\n    categorias: Array.isArray(a.categories) ? a.categories.join(', ') : String(a.categories == null ? '' : a.categories),\n    updated_movidesk: a.updatedDate || a.createdDate || null\n  }));\n}\n// ---fim helpers---\nconst entrada = $input.all().map(i => i.json);\nconst arr = (entrada.length === 1 && Array.isArray(entrada[0])) ? entrada[0] : entrada;\nreturn normalizarArtigos(arr).map(a => ({ json: a }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1000,
+        0
+      ],
+      "id": "kbsync-split-artigos",
+      "name": "split artigos"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "listar artigos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "listar artigos": {
+      "main": [
+        [
+          {
+            "node": "split artigos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
