@@ -65,6 +65,8 @@ if (pa) {
   check('selecionarAmostra: Bob 1 qualificado => min 1', bobs.length === 1);
   check('selecionarAmostra: pool vazio => []', sel([], 0.35, 0.3, slice).length === 0);
   check('selecionarAmostra: ninguém qualifica => []', sel([{ ticket_id: '9', analista: 'Z', simmax: 0.01 }], 0.35, 0.3, slice).length === 0);
+  const brancos = sel([ { ticket_id: 'a', analista: '', simmax: 0.5 }, { ticket_id: 'b', analista: null, simmax: 0.5 }, { ticket_id: 'c', analista: '   ', simmax: 0.5 } ], 0.35, 0.3, slice);
+  check('selecionarAmostra: analista em branco não colapsa (cada ticket seu bucket)', brancos.length === 3);
 }
 
 // Task 3 — buscar mensagens + montar fala
@@ -107,11 +109,13 @@ if (ra) {
   check('parseVeredito: artigo_id numérico', pv('{"veredito":"parcial","artigo_id":5}').artigo_id === 5);
   check('parseVeredito: categoria inválida => nao_aplicavel', pv('{"veredito":"talvez"}').veredito === 'nao_aplicavel');
   check('parseVeredito: lixo => nao_aplicavel', pv('sem json').veredito === 'nao_aplicavel');
-  const da = new Function(helpers + '\n;return dadosArtigo(arguments[0], arguments[1]);');
+  const da = new Function(helpers + '\n;return dadosArtigo(arguments[0], arguments[1], arguments[2]);');
   const topk = [ { id: 5, titulo: 'T5', sim: 0.8 }, { id: 6, titulo: 'T6', sim: 0.6 } ];
   check('dadosArtigo: casa pelo artigo_id', da(topk, 6).artigo_titulo === 'T6' && da(topk, 6).artigo_id === 6);
   check('dadosArtigo: sem match usa top1', da(topk, 999).artigo_id === 5);
   check('dadosArtigo: topk vazio => nulos', da([], 5).artigo_id === null);
+  check('dadosArtigo: nao_aplicavel => sem artigo/similaridade', (function(){ const r = da([{ id: 5, titulo: 'T5', sim: 0.8 }], null, 'nao_aplicavel'); return r.artigo_id === null && r.artigo_titulo === null && r.similaridade === null; })());
+  check('dadosArtigo: divergente ainda casa artigo', da([{ id: 5, titulo: 'T5', sim: 0.8 }], 5, 'divergente').artigo_id === 5);
 }
 
 // Task 5 — preparar envio + POST + registrar envio

@@ -99,7 +99,7 @@ function cosineTopK(vec, artigos, k){
 function selecionarAmostra(pool, tau, taxa, picker){
   const qualificados = (pool||[]).filter(t => typeof t.simmax === 'number' && t.simmax >= tau);
   const porAnalista = {};
-  for (const t of qualificados){ const k = norm(t.analista); (porAnalista[k] = porAnalista[k] || []).push(t); }
+  for (const t of qualificados){ const k = norm(t.analista) || ('#' + t.ticket_id); (porAnalista[k] = porAnalista[k] || []).push(t); }
   const out = [];
   for (const k of Object.keys(porAnalista)){
     const arr = porAnalista[k];
@@ -146,7 +146,7 @@ add({
     queryParameters: { parameters: [
       { name: 'token', value: MOVIDESK_TOKEN },
       { name: 'id', value: '={{ $json.ticket_id }}' },
-      { name: '$select', value: 'id' },
+      { name: '$select', value: 'id,actions' },
       { name: '$expand', value: 'actions' }
     ] },
     options: { batching: { batch: { batchSize: 1, batchInterval: 6000 } } }
@@ -236,7 +236,8 @@ codeNode('registrar avaliacao', [-150, 0], HELPERS +
   const justificativa = (obj && obj.justificativa != null) ? String(obj.justificativa) : '';
   return { veredito, artigo_id, justificativa };
 }
-function dadosArtigo(topk, artigo_id){
+function dadosArtigo(topk, artigo_id, veredito){
+  if (veredito === 'nao_aplicavel') return { artigo_id: null, artigo_titulo: null, similaridade: null };
   const a = (topk || []).find(x => x.id === artigo_id) || (topk && topk[0]) || null;
   return a ? { artigo_id: a.id, artigo_titulo: a.titulo || null, similaridade: (typeof a.sim === 'number' ? a.sim : null) } : { artigo_id: null, artigo_titulo: null, similaridade: null };
 }
@@ -250,7 +251,7 @@ for (let i = 0; i < fontes.length; i++) {
   const t = fontes[i];
   const out = juizo[i] || {};
   const pv = parseVeredito(String(out.output || out.text || ''));
-  const da = dadosArtigo(t.topk, pv.artigo_id);
+  const da = dadosArtigo(t.topk, pv.artigo_id, pv.veredito);
   await q(
     \`INSERT INTO ticket_kb_avaliacao (ticket_id, analista, equipe, data_ref, veredito, artigo_id, artigo_titulo, similaridade, justificativa, avaliado_em)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
