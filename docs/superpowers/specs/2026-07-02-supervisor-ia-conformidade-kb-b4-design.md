@@ -40,8 +40,12 @@ Agendamento: **semanal**, madrugada (ex.: domingo 03:00).
    **Descope consciente (aprovado):** uma única página e **re-sincronização completa
    semanal** (sem `updatedDateFrom`/paginação). Cobre 100% se a KB tiver < ~1000
    artigos. Se ultrapassar, adicionar loop de páginas + filtro incremental.
-3. **buscar conteúdo** (HTTP Request, throttle ≤10/min): para cada artigo novo/alterado,
-   `GET /public/v1/article/{id}/kb` → `contentHtml`. Converte HTML→texto (`htmlToText`).
+3. **buscar conteúdo** (HTTP Request, throttle ≤10/min): para cada `id`,
+   `GET /public/v1/article/{id}` (sem `/kb`; verificado na API real) → objeto com
+   `title`, `categories`, `contentText` (texto puro) e `contentHtml`. Usa
+   `contentText`, com fallback `htmlToText(contentHtml)`. (Só o `id` vem da listagem;
+   título/categorias/texto/data vêm daqui, pois os nomes de campo diferem entre os
+   dois endpoints.)
 4. **gerar embedding** (HTTP Request → `POST https://api.openai.com/v1/embeddings`,
    `text-embedding-3-small`): vetor de `titulo + '\n' + conteudo_texto`.
    (Nó de embeddings nativo do n8n é acoplado a vector store; para embeddar texto
