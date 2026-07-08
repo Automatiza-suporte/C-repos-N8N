@@ -241,6 +241,7 @@ function dadosArtigo(topk, artigo_id, veredito){
   const a = (topk || []).find(x => x.id === artigo_id) || (topk && topk[0]) || null;
   return a ? { artigo_id: a.id, artigo_titulo: a.titulo || null, similaridade: (typeof a.sim === 'number' ? a.sim : null) } : { artigo_id: null, artigo_titulo: null, similaridade: null };
 }
+function stripAstral(s){ return s == null ? s : String(s).replace(/[\\u{10000}-\\u{10FFFF}]/gu, ''); }
 // ---fim helpers---
 ` + MYSQL +
 `const fontes = $('montar fala').all().map(i => i.json);
@@ -256,7 +257,7 @@ for (let i = 0; i < fontes.length; i++) {
     \`INSERT INTO ticket_kb_avaliacao (ticket_id, analista, equipe, data_ref, veredito, artigo_id, artigo_titulo, similaridade, justificativa, avaliado_em)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
      ON DUPLICATE KEY UPDATE veredito=VALUES(veredito), artigo_id=VALUES(artigo_id), artigo_titulo=VALUES(artigo_titulo), similaridade=VALUES(similaridade), justificativa=VALUES(justificativa), avaliado_em=NOW()\`,
-    [t.ticket_id, t.analista, t.equipe, t.data_ref, pv.veredito, da.artigo_id, da.artigo_titulo, da.similaridade, pv.justificativa]
+    [t.ticket_id, stripAstral(t.analista), stripAstral(t.equipe), t.data_ref, pv.veredito, da.artigo_id, stripAstral(da.artigo_titulo), da.similaridade, stripAstral(pv.justificativa)]
   );
   saida.push({ json: { ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref, veredito: pv.veredito, artigo_id: da.artigo_id, artigo_titulo: da.artigo_titulo, justificativa: pv.justificativa } });
 }

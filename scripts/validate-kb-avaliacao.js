@@ -116,6 +116,8 @@ if (ra) {
   check('dadosArtigo: topk vazio => nulos', da([], 5).artigo_id === null);
   check('dadosArtigo: nao_aplicavel => sem artigo/similaridade', (function(){ const r = da([{ id: 5, titulo: 'T5', sim: 0.8 }], null, 'nao_aplicavel'); return r.artigo_id === null && r.artigo_titulo === null && r.similaridade === null; })());
   check('dadosArtigo: divergente ainda casa artigo', da([{ id: 5, titulo: 'T5', sim: 0.8 }], 5, 'divergente').artigo_id === 5);
+  const sa = new Function(helpers + '\n;return stripAstral(arguments[0]);');
+  check('stripAstral: remove emoji 4-byte (utf8mb3-safe), preserva acento/null', sa('a🔹b') === 'ab' && sa('Implementação') === 'Implementação' && sa(null) === null);
 }
 
 // Task 5 — preparar envio + POST + registrar envio
