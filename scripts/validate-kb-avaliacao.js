@@ -50,6 +50,16 @@ if (pa) {
   check('cosineTopK: vetor de consulta vazio => nada retorna', topk([], arts, 2).length === 0);
   check('cosineTopK: artigo com embedding vazio é ignorado (sim=-1 filtrado)', topk([1,0,0], [{ id: 9, embedding: [] }], 3).length === 0);
 
+  // portão rápido: toUnit + simMax (vetores normalizados => produto escalar = cosseno)
+  const tu = new Function(helpers + '\n;return toUnit(arguments[0]);');
+  const sm = new Function(helpers + '\n;return simMax(arguments[0], arguments[1]);');
+  const u = tu([3, 4]);
+  check('toUnit: normaliza (norma 1)', Math.abs(Math.hypot(u[0], u[1]) - 1) < 1e-9);
+  check('toUnit: vazio/zero => null', tu([]) === null && tu([0, 0]) === null);
+  const au = [tu([1, 0, 0]), tu([0, 1, 0]), tu([0.9, 0.1, 0])];
+  check('simMax: pega maior cosseno (idêntico ~1)', Math.abs(sm(tu([1, 0, 0]), au) - 1) < 1e-9);
+  check('simMax: ignora artigo nulo', sm(tu([1, 0, 0]), [null, tu([1, 0, 0])]) > 0.99);
+
   const sel = new Function(helpers + '\n;return selecionarAmostra(arguments[0], arguments[1], arguments[2], arguments[3]);');
   const slice = (arr, n) => arr.slice(0, n);
   const pool = [
@@ -69,12 +79,12 @@ if (pa) {
   check('selecionarAmostra: analista em branco não colapsa (cada ticket seu bucket)', brancos.length === 3);
 }
 
-// Task 3 — buscar mensagens + montar fala
-const bm = byName['buscar mensagens'];
-check('buscar mensagens: HTTP GET /tickets com $expand=actions', bm && bm.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(bm.parameters).includes('/public/v1/tickets') && JSON.stringify(bm.parameters).includes('actions'));
-check('buscar mensagens: throttle 6s', bm && JSON.stringify(bm.parameters).includes('"batchInterval":6000'));
+// Task 3 — montar fala (busca ações via Code loop + monta fala)
+check('não existe mais o nó HTTP buscar mensagens', !byName['buscar mensagens']);
 const mf = byName['montar fala'];
 check('montar fala existe (Code)', !!mf && mf.type === 'n8n-nodes-base.code');
+check('montar fala: busca /tickets $expand=actions via httpRequest com timeout', mf && mf.parameters.jsCode.includes('this.helpers.httpRequest') && mf.parameters.jsCode.includes('/public/v1/tickets') && mf.parameters.jsCode.includes('actions') && mf.parameters.jsCode.includes('timeout'));
+check('montar fala: sem throttle de 6s', mf && !mf.parameters.jsCode.includes('6000'));
 if (mf) {
   const helpers = mf.parameters.jsCode.split('// ---fim helpers---')[0];
   const ext = new Function(helpers + '\n;return extrairAcoes(arguments[0]);');
@@ -165,8 +175,7 @@ function ligaAI(de, para) { const s = C[de] && C[de].ai_languageModel && C[de].a
 check('Start -> carregar pool', liga('Start', 'carregar pool'));
 check('carregar pool -> embeddar atendimento', liga('carregar pool', 'embeddar atendimento'));
 check('embeddar atendimento -> portao + amostra', liga('embeddar atendimento', 'portao + amostra'));
-check('portao + amostra -> buscar mensagens', liga('portao + amostra', 'buscar mensagens'));
-check('buscar mensagens -> montar fala', liga('buscar mensagens', 'montar fala'));
+check('portao + amostra -> montar fala', liga('portao + amostra', 'montar fala'));
 check('montar fala -> juiz IA', liga('montar fala', 'juiz IA'));
 check('OpenAI Chat -> juiz IA (ai)', ligaAI('OpenAI Chat', 'juiz IA'));
 check('juiz IA -> registrar avaliacao', liga('juiz IA', 'registrar avaliacao'));

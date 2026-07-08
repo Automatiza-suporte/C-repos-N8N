@@ -91,6 +91,8 @@ codeNode('portao + amostra', [-1000, 0], HELPERS +
 `function dot(a,b){ let s=0; const n=Math.min(a.length,b.length); for(let i=0;i<n;i++) s+=a[i]*b[i]; return s; }
 function normVec(a){ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*a[i]; return Math.sqrt(s); }
 function cosine(a,b){ if(!Array.isArray(a)||!Array.isArray(b)||!a.length||!b.length) return -1; const na=normVec(a), nb=normVec(b); if(na===0||nb===0) return -1; return dot(a,b)/(na*nb); }
+function toUnit(a){ if(!Array.isArray(a)||!a.length) return null; let s=0; for(let i=0;i<a.length;i++) s+=a[i]*a[i]; const n=Math.sqrt(s); if(!n) return null; const u=new Array(a.length); for(let i=0;i<a.length;i++) u[i]=a[i]/n; return u; }
+function simMax(unit, artUnits){ let best=-1; for(let j=0;j<artUnits.length;j++){ const au=artUnits[j]; if(!au) continue; let s=0; const m=Math.min(unit.length,au.length); for(let i=0;i<m;i++) s+=unit[i]*au[i]; if(s>best) best=s; } return best; }
 function cosineTopK(vec, artigos, k){
   const scored = (artigos||[]).map(a => ({ id: a.id, titulo: a.titulo, conteudo_texto: a.conteudo_texto, sim: cosine(vec, a.embedding) })).filter(x => x.sim > -1);
   scored.sort((x,y) => y.sim - x.sim);
@@ -116,47 +118,37 @@ function q(sql, params){ return new Promise((resolve, reject) => connection.quer
 const rows = await q("SELECT id, titulo, conteudo_texto, embedding FROM kb_artigos WHERE embedding IS NOT NULL", []);
 connection.end();
 const artigos = rows.map(r => { let emb = r.embedding; if (typeof emb === 'string') { try { emb = JSON.parse(emb); } catch(e) { emb = null; } } return { id: r.id, titulo: r.titulo, conteudo_texto: r.conteudo_texto, embedding: emb }; }).filter(a => Array.isArray(a.embedding));
+const artUnits = artigos.map(a => toUnit(a.embedding)); // normaliza os artigos UMA vez
 
 const poolBase = $('carregar pool').all().map(i => i.json);
 const embs = $input.all().map(i => i.json);
 const pool = [];
+// portão: só simMax (produto escalar com vetores normalizados) por ticket; cede o event loop
+// periodicamente p/ o heartbeat do task runner não matar o nó em volumes grandes.
 for (let i = 0; i < poolBase.length; i++) {
   const t = poolBase[i];
   const er = embs[i] || {};
   const d = er.data || (er.body && er.body.data);
   const vec = (Array.isArray(d) && d[0] && Array.isArray(d[0].embedding)) ? d[0].embedding : null;
-  if (!vec) continue;
-  const topk = cosineTopK(vec, artigos, TOPK);
-  const simmax = topk.length ? topk[0].sim : -1;
-  pool.push(Object.assign({}, t, { simmax, topk }));
+  const unit = vec ? toUnit(vec) : null;
+  if (!unit) continue;
+  pool.push(Object.assign({}, t, { simmax: simMax(unit, artUnits), _vec: vec }));
+  if ((i & 15) === 0) { await new Promise(r => setTimeout(r, 0)); }
 }
 function shuffle(arr, n){ const a = arr.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = a[i]; a[i] = a[j]; a[j] = tmp; } return a.slice(0, n); }
 const amostra = selecionarAmostra(pool, TAU, TAXA, shuffle);
-return amostra.map(t => ({ json: {
-  ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref,
-  transcricao_audio: t.transcricao_audio, simmax: t.simmax,
-  topk: t.topk.map(a => ({ id: a.id, titulo: a.titulo, sim: a.sim, conteudo_texto: String(a.conteudo_texto || '').slice(0, 1500) }))
-} }));`);
+// topk completo só para os amostrados (poucos)
+return amostra.map(t => {
+  const topk = cosineTopK(t._vec, artigos, TOPK);
+  return { json: {
+    ticket_id: t.ticket_id, analista: t.analista, equipe: t.equipe, data_ref: t.data_ref,
+    transcricao_audio: t.transcricao_audio, simmax: t.simmax,
+    topk: topk.map(a => ({ id: a.id, titulo: a.titulo, sim: a.sim, conteudo_texto: String(a.conteudo_texto || '').slice(0, 1500) }))
+  } };
+});`);
 
-// buscar mensagens — ações do ticket via API (throttle 10/min = 6s)
-add({
-  parameters: {
-    method: 'GET', url: 'https://api.movidesk.com/public/v1/tickets',
-    sendQuery: true,
-    queryParameters: { parameters: [
-      { name: 'token', value: MOVIDESK_TOKEN },
-      { name: 'id', value: '={{ $json.ticket_id }}' },
-      { name: '$select', value: 'id,actions' },
-      { name: '$expand', value: 'actions' }
-    ] },
-    options: { batching: { batch: { batchSize: 1, batchInterval: 6000 } } }
-  },
-  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-800, 0],
-  id: 'kbav-mensagens', name: 'buscar mensagens', retryOnFail: true, waitBetweenTries: 6000, onError: 'continueRegularOutput'
-});
-
-// montar fala — transcrição + mensagens do ticket, montando o texto a ser julgado
-codeNode('montar fala', [-600, 0], HELPERS +
+// buscar mensagens + montar fala — busca ações via API num loop tolerante (timeout 20s, sem throttle) e monta a fala
+codeNode('montar fala', [-700, 0], HELPERS +
 `function extrairAcoes(resp){
   let t = resp;
   if (t && t.body) t = t.body;
@@ -176,12 +168,17 @@ function montarFala(transcricao, actions){
   return linhas.join('\\n\\n').slice(0, 12000);
 }
 // ---fim helpers---
-const base = $('portao + amostra').all().map(i => i.json);
-const resp = $input.all().map(i => i.json);
+const TOKEN = '` + MOVIDESK_TOKEN + `';
+const base = $input.all().map(i => i.json);
 const saida = [];
-for (let i = 0; i < base.length; i++) {
-  const t = base[i];
-  const actions = extrairAcoes(resp[i]);
+for (const t of base) {
+  let resp = null;
+  for (let tent = 0; tent < 2 && !resp; tent++) {
+    try {
+      resp = await this.helpers.httpRequest({ method: 'GET', url: 'https://api.movidesk.com/public/v1/tickets', qs: { token: TOKEN, id: t.ticket_id, '$select': 'id,actions', '$expand': 'actions' }, json: true, timeout: 20000 });
+    } catch (e) { resp = null; }
+  }
+  const actions = extrairAcoes(resp);
   const fala = montarFala(t.transcricao_audio, actions);
   if (!fala) continue;
   saida.push({ json: {
@@ -372,8 +369,7 @@ return $input.all();`);
 connect('Start', 'carregar pool');
 connect('carregar pool', 'embeddar atendimento');
 connect('embeddar atendimento', 'portao + amostra');
-connect('portao + amostra', 'buscar mensagens');
-connect('buscar mensagens', 'montar fala');
+connect('portao + amostra', 'montar fala');
 connect('montar fala', 'juiz IA');
 connect('OpenAI Chat', 'juiz IA', { type: 'ai_languageModel' });
 connect('juiz IA', 'registrar avaliacao');
