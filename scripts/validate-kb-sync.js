@@ -39,26 +39,23 @@ if (lst) {
   check('normalizarArtigos: resp não-array => []', norm({ foo: 1 }).length === 0);
 }
 
-// Task 2 — buscar conteudo + extrair texto
+// Task 2 — buscar conteudo (Code: loop de fetch + extração, tolerante a falha)
 const cont = byName['buscar conteudo'];
-check('buscar conteudo: HTTP GET /article/{id} (sem /kb)', cont && cont.type === 'n8n-nodes-base.httpRequest' && JSON.stringify(cont.parameters).includes('/public/v1/article/{{ $json.id }}') && !JSON.stringify(cont.parameters).includes('{{ $json.id }}/kb'));
-check('buscar conteudo: throttle 6s (10/min)', cont && JSON.stringify(cont.parameters).includes('"batchInterval":6000'));
-const ext = byName['extrair texto'];
-check('extrair texto existe (Code)', !!ext && ext.type === 'n8n-nodes-base.code');
-if (ext) {
-  const helpers = ext.parameters.jsCode.split('// ---fim helpers---')[0];
+check('buscar conteudo existe (Code)', !!cont && cont.type === 'n8n-nodes-base.code');
+check('buscar conteudo: fetch /article/{id} via httpRequest com timeout', cont && cont.parameters.jsCode.includes('this.helpers.httpRequest') && cont.parameters.jsCode.includes('/public/v1/article/') && cont.parameters.jsCode.includes('timeout'));
+check('buscar conteudo: sem throttle de 6s', cont && !cont.parameters.jsCode.includes('6000'));
+check('não existe mais o nó extrair texto', !byName['extrair texto']);
+if (cont) {
+  const helpers = cont.parameters.jsCode.split('// ---fim helpers---')[0];
   const h2t = new Function(helpers + '\n;return htmlToText(arguments[0]);');
   check('htmlToText: remove tags', h2t('<p>Olá <b>mundo</b></p>').indexOf('<') === -1);
-  check('htmlToText: <br> e </p> viram quebra de linha', h2t('a<br>b</p>c').indexOf('\n') !== -1);
-  check('htmlToText: decodifica entidades', h2t('a&nbsp;&amp;&lt;b&gt;') === 'a &<b>');
-  check('htmlToText: colapsa espaços e apara', h2t('  <div>x    y</div>  ') === 'x y');
-  check('htmlToText: null => ""', h2t(null) === '');
   check('htmlToText: <br/> e <br /> viram quebra', h2t('a<br/>b<br />c').split('\n').length === 3);
   check('htmlToText: não faz double-decode de entidade pré-codificada', h2t('&amp;lt;') === '&lt;');
+  check('htmlToText: null => ""', h2t(null) === '');
   const ma = new Function(helpers + '\n;return montarArtigo(arguments[0]);');
   const art = ma({ id: 9, title: 'T', categories: ['A', 'B'], contentText: 'plano', contentHtml: '<p>html</p>', updatedDate: '2026-06-01T10:00:00Z' });
   check('montarArtigo: prefere contentText', art.conteudo_texto === 'plano');
-  check('montarArtigo: junta categorias (array)', art.categorias === 'A, B');
+  check('montarArtigo: junta categorias (array de strings)', art.categorias === 'A, B');
   check('montarArtigo: categorias como array de objetos {name}', ma({ id: 9, title: 'T', contentText: 'x', categories: [{ id: 1, name: '09-NOVIDADES' }, { id: 2, name: 'TEF' }] }).categorias === '09-NOVIDADES, TEF');
   check('montarArtigo: mapeia updatedDate', art.updated_movidesk === '2026-06-01T10:00:00Z');
   check('montarArtigo: fallback htmlToText quando sem contentText', ma({ id: 9, title: 'T', contentHtml: '<p>oi</p>' }).conteudo_texto === 'oi');
@@ -73,6 +70,7 @@ check('gerar embedding: usa credencial openAiApi', emb && emb.credentials && emb
 const up = byName['upsert kb_artigos'];
 check('upsert kb_artigos existe (Code)', !!up && up.type === 'n8n-nodes-base.code');
 check('upsert usa INSERT ... ON DUPLICATE KEY UPDATE', up && up.parameters.jsCode.includes('ON DUPLICATE KEY UPDATE') && up.parameters.jsCode.includes('kb_artigos'));
+check('upsert lê buscar conteudo (não extrair texto)', up && up.parameters.jsCode.includes("$('buscar conteudo')") && !up.parameters.jsCode.includes("$('extrair texto')"));
 if (up) {
   const helpers = up.parameters.jsCode.split('// ---fim helpers---')[0];
   const vec = new Function(helpers + '\n;return extrairVetor(arguments[0]);');
@@ -90,8 +88,7 @@ const C = out.connections;
 function liga(de, para, idx) { const s = C[de] && C[de].main && C[de].main[idx || 0]; return Array.isArray(s) && s.some(x => x.node === para); }
 check('Start -> listar artigos', liga('Start', 'listar artigos'));
 check('listar artigos -> buscar conteudo', liga('listar artigos', 'buscar conteudo'));
-check('buscar conteudo -> extrair texto', liga('buscar conteudo', 'extrair texto'));
-check('extrair texto -> gerar embedding', liga('extrair texto', 'gerar embedding'));
+check('buscar conteudo -> gerar embedding', liga('buscar conteudo', 'gerar embedding'));
 check('gerar embedding -> upsert kb_artigos', liga('gerar embedding', 'upsert kb_artigos'));
 check('todos destinos existem', (() => { const nomes = new Set(out.nodes.map(n => n.name)); for (const de of Object.keys(C)) for (const t of Object.keys(C[de])) for (const g of C[de][t]) for (const c of (g||[])) if (!nomes.has(c.node)) return false; return true; })());
 

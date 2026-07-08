@@ -62,21 +62,17 @@ while (todos.length < total) {
 }
 return todos.map(a => ({ json: a }));`);
 
-// buscar conteudo — 1 chamada por artigo, throttle 10/min (batchInterval 6s)
-add({
-  parameters: {
-    method: 'GET', url: '=https://api.movidesk.com/public/v1/article/{{ $json.id }}',
-    sendQuery: true,
-    queryParameters: { parameters: [ { name: 'token', value: MOVIDESK_TOKEN } ] },
-    options: { batching: { batch: { batchSize: 1, batchInterval: 6000 } } }
-  },
-  type: 'n8n-nodes-base.httpRequest', typeVersion: 4.4, position: [-800, 0],
-  id: 'kbsync-conteudo', name: 'buscar conteudo', retryOnFail: true, waitBetweenTries: 6000, onError: 'continueRegularOutput'
-});
-
-// extrair texto — lê tudo da resposta by-id (prefere contentText, fallback htmlToText) via montarArtigo
-codeNode('extrair texto', [-600, 0], HELPERS +
-`function montarArtigo(r0){
+// buscar conteudo — busca /article/{id} e extrai texto num loop tolerante a falha (timeout 20s, sem throttle)
+codeNode('buscar conteudo', [-800, 0],
+`function htmlToText(html){
+  let s = String(html == null ? '' : html);
+  s = s.replace(/<\\s*(br\\s*\\/?|\\/p|\\/div|\\/li|\\/tr|\\/h[1-6])\\s*>/gi, '\\n');
+  s = s.replace(/<[^>]+>/g, ' ');
+  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, '&');
+  s = s.replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s+|\\s+$/g, '');
+  return s;
+}
+function montarArtigo(r0){
   const r = (r0 && r0.body) ? r0.body : r0;
   if (!r || r.id == null) return null;
   const texto = (typeof r.contentText === 'string' && r.contentText.trim()) ? r.contentText : htmlToText(r.contentHtml);
@@ -94,7 +90,21 @@ codeNode('extrair texto', [-600, 0], HELPERS +
   };
 }
 // ---fim helpers---
-return $input.all().map(i => montarArtigo(i.json)).filter(Boolean).map(a => ({ json: a }));`);
+const TOKEN = '` + MOVIDESK_TOKEN + `';
+const arts = $input.all().map(i => i.json);
+const saida = [];
+for (const a of arts) {
+  let resp = null;
+  for (let tent = 0; tent < 2 && !resp; tent++) {
+    try {
+      resp = await this.helpers.httpRequest({ method: 'GET', url: 'https://api.movidesk.com/public/v1/article/' + a.id, qs: { token: TOKEN }, json: true, timeout: 20000 });
+    } catch (e) { resp = null; }
+  }
+  if (!resp) continue;            // artigo falhou/timeout: pula (não trava o run)
+  const obj = montarArtigo(resp);
+  if (obj) saida.push({ json: obj });
+}
+return saida;`);
 
 // gerar embedding — OpenAI embeddings via HTTP (credencial predefinida openAiApi)
 add({
@@ -129,7 +139,7 @@ function montarLinha(art, vetor){
 }
 // ---fim helpers---
 ` + MYSQL +
-`const arts = $('extrair texto').all().map(i => i.json);
+`const arts = $('buscar conteudo').all().map(i => i.json);
 const embs = $input.all().map(i => i.json);
 function toMysqlDt(v){ if (!v) return null; const s = String(v).replace('T', ' ').replace(/\\.\\d+Z?$/, '').replace('Z', ''); return s.slice(0, 19); }
 function q(sql, params){ return new Promise((resolve, reject) => connection.query(sql, params, (e, r) => e ? reject(e) : resolve(r))); }
@@ -154,8 +164,7 @@ return [{ json: { gravados } }];`);
 // conexões
 connect('Start', 'listar artigos');
 connect('listar artigos', 'buscar conteudo');
-connect('buscar conteudo', 'extrair texto');
-connect('extrair texto', 'gerar embedding');
+connect('buscar conteudo', 'gerar embedding');
 connect('gerar embedding', 'upsert kb_artigos');
 
 const wf = {
