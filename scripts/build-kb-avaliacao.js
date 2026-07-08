@@ -123,8 +123,8 @@ const artUnits = artigos.map(a => toUnit(a.embedding)); // normaliza os artigos 
 const poolBase = $('carregar pool').all().map(i => i.json);
 const embs = $input.all().map(i => i.json);
 const pool = [];
-// portão: só simMax (produto escalar com vetores normalizados) por ticket; cede o event loop
-// periodicamente p/ o heartbeat do task runner não matar o nó em volumes grandes.
+// portão: só simMax (produto escalar com vetores normalizados) por ticket; ~175ms p/ 608x152,
+// loop síncrono e rápido (sem setTimeout — o task runner do n8n não dispara timers).
 for (let i = 0; i < poolBase.length; i++) {
   const t = poolBase[i];
   const er = embs[i] || {};
@@ -133,7 +133,6 @@ for (let i = 0; i < poolBase.length; i++) {
   const unit = vec ? toUnit(vec) : null;
   if (!unit) continue;
   pool.push(Object.assign({}, t, { simmax: simMax(unit, artUnits), _vec: vec }));
-  if ((i & 15) === 0) { await new Promise(r => setTimeout(r, 0)); }
 }
 function shuffle(arr, n){ const a = arr.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); const tmp = a[i]; a[i] = a[j]; a[j] = tmp; } return a.slice(0, n); }
 const amostra = selecionarAmostra(pool, TAU, TAXA, shuffle);

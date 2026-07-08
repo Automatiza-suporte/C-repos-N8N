@@ -47,6 +47,7 @@ if (pa) {
   const r = topk([1, 0, 0], arts, 2);
   check('cosineTopK: ordena por similaridade desc', r.length === 2 && r[0].id === 1 && r[1].id === 3);
   check('cosineTopK: similaridade do idêntico ~1', Math.abs(r[0].sim - 1) < 1e-9);
+  check('portao + amostra: não usa setTimeout (runner do n8n não dispara timers)', !pa.parameters.jsCode.includes('setTimeout('));
   check('cosineTopK: vetor de consulta vazio => nada retorna', topk([], arts, 2).length === 0);
   check('cosineTopK: artigo com embedding vazio é ignorado (sim=-1 filtrado)', topk([1,0,0], [{ id: 9, embedding: [] }], 3).length === 0);
 
