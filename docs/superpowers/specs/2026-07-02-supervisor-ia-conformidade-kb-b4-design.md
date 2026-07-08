@@ -41,12 +41,15 @@ Agendamento: **semanal**, madrugada (ex.: domingo 03:00).
    totalSize` (envelope `{items, totalSize}`), coletando só o `id`.
    Re-sincronização completa semanal (sem `updatedDateFrom`); trava de segurança em
    200 páginas.
-3. **buscar conteúdo** (HTTP Request, throttle ≤10/min): para cada `id`,
-   `GET /public/v1/article/{id}` (sem `/kb`; verificado na API real) → objeto com
-   `title`, `categories`, `contentText` (texto puro) e `contentHtml`. Usa
-   `contentText`, com fallback `htmlToText(contentHtml)`. (Só o `id` vem da listagem;
-   título/categorias/texto/data vêm daqui, pois os nomes de campo diferem entre os
-   dois endpoints.)
+3. **buscar conteúdo** (Code node, loop com `this.helpers.httpRequest`): para cada
+   `id`, `GET /public/v1/article/{id}` (sem `/kb`; verificado na API real) → objeto
+   com `title`, `categories` (`[{name}]`), `contentText` (texto puro) e `contentHtml`.
+   Usa `contentText`, fallback `htmlToText(contentHtml)`; extrai inline (`montarArtigo`).
+   **Sem throttle** — a API respondeu ~152 fetches em ~74s sem 429; cada request tem
+   `timeout: 20000` e `try/catch` (pula artigo com falha, não trava). (Só o `id` vem
+   da listagem; título/categorias/texto/data vêm daqui, pois os nomes de campo diferem
+   entre os dois endpoints. Um nó HTTP por-item com `batchInterval` de 6s travava a
+   execução manual — evitado.)
 4. **gerar embedding** (HTTP Request → `POST https://api.openai.com/v1/embeddings`,
    `text-embedding-3-small`): vetor de `titulo + '\n' + conteudo_texto`.
    (Nó de embeddings nativo do n8n é acoplado a vector store; para embeddar texto
