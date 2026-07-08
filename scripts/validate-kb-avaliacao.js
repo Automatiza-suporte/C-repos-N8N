@@ -30,6 +30,7 @@ for (const n of out.nodes.filter(x => x.type === 'n8n-nodes-base.code')) {
 const cp = byName['carregar pool'];
 check('carregar pool existe (Code)', !!cp && cp.type === 'n8n-nodes-base.code');
 check('carregar pool: finalizados ontem', cp && cp.parameters.jsCode.includes('CURDATE() - INTERVAL 1 DAY'));
+check('carregar pool: teto MAX_POOL (ORDER BY RAND LIMIT)', cp && /ORDER BY RAND\(\) LIMIT \d+/.test(cp.parameters.jsCode));
 check('carregar pool: resolve analista/equipe do responsável', cp && cp.parameters.jsCode.includes("COALESCE(NULLIF(TRIM(responsavel_ticket), ''), responsavel)") && cp.parameters.jsCode.includes("COALESCE(NULLIF(TRIM(equipe_responsavel), ''), equipe)"));
 check('carregar pool: embed_input de resumo+transcricao', cp && cp.parameters.jsCode.includes('embed_input') && cp.parameters.jsCode.includes('transcricao_audio'));
 const eb = byName['embeddar atendimento'];

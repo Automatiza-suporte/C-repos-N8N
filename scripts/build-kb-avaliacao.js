@@ -4,6 +4,7 @@ const OUT = path.join(__dirname, '..', 'projeto', 'Supervisor IA - KB Avaliacao.
 
 const MOVIDESK_TOKEN = '12ecd294-f299-4e66-8639-21964f47eb68';
 const TAU = 0.35, TAXA = 0.3, TOPK = 3;
+const MAX_POOL = 150; // teto de tickets/dia processados (limita carga no task runner + custo de embedding)
 const MYSQL = "const mysql = require('mysql');\nconst connection = mysql.createConnection({ host: '127.0.0.1', user: 'n8n', password: 'senha123', database: 'movidesk', port: 3306 });\n\n";
 
 const HELPERS = `
@@ -63,7 +64,8 @@ const tickets = await q(
           DATE_FORMAT(data_finalizacao, '%Y-%m-%d') AS data_ref,
           resumo, transcricao_audio
    FROM ticket_analise_ia
-   WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY\`, []);
+   WHERE DATE(data_finalizacao) = CURDATE() - INTERVAL 1 DAY
+   ORDER BY RAND() LIMIT ${MAX_POOL}\`, []);
 connection.end();
 if (!tickets.length) return [];
 return tickets.map(t => ({ json: {
