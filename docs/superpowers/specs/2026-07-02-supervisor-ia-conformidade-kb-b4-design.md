@@ -69,17 +69,19 @@ Agendamento: **diário**, após a Auditoria (ex.: 06:30).
    `transcricao_audio`, `responsavel`/`equipe` resolvidos como nos outros blocos
    (`responsavel_ticket`/`equipe_responsavel` + fallback). Carrega também
    `kb_artigos` (id, titulo, embedding) e `colaborador_discord` (ativos).
-3. **portão de relevância + amostragem** (Code, determinístico exceto sorteio):
-   - Para cada ticket, embeda o texto barato do banco (`resumo` + `transcricao_audio`).
-     (Feito via nó de embeddings; ver nota de fluxo abaixo.)
-   - `cosineTopK` contra `kb_artigos`; ticket **qualifica** se maior similaridade ≥ **`TAU`**
-     (constante configurável, default `0.35`).
-   - **Amostra 30%** dos qualificados **por analista** (`Math.ceil(0.3 * n)`, mín. 1).
-   - Guarda, por ticket amostrado, o embedding e os top-k (k=3) já calculados.
-4. **buscar mensagens** (HTTP Request, throttle ≤10/min): só para os amostrados,
-   busca as ações/mensagens do analista via API do ticket
-   (`GET /public/v1/tickets?id={id}&$expand=actions` ou equivalente). Monta a
-   "fala do analista" = `transcricao_audio` + mensagens de texto do analista.
+3. **portão de relevância + amostragem** (Code): o texto barato (`resumo` +
+   `transcricao_audio`) é embedado no nó anterior (`embeddar atendimento`, HTTP).
+   - **Performance:** os vetores dos artigos são normalizados **uma vez**; o portão
+     calcula `simMax` (produto escalar) por ticket — O(tickets × artigos), ~175ms para
+     608 × 152 × 1536 dims — e **cede o event loop** a cada 16 tickets (`await`), para
+     o task runner do n8n não matar o nó por heartbeat em volumes grandes.
+   - Ticket **qualifica** se `simMax ≥ TAU` (default `0.35`). **Amostra 30%** dos
+     qualificados **por analista** (`Math.ceil(0.3 * n)`, mín. 1; analista vazio =
+     bucket próprio). O top-k (k=3, com conteúdo) é calculado **só para os amostrados**.
+4. **montar fala** (Code, loop com `this.helpers.httpRequest`): só para os amostrados,
+   busca as ações via `GET /public/v1/tickets?id={id}&$select=id,actions&$expand=actions`
+   (`timeout: 20000` + `try/catch`, **sem throttle** — evita o travamento de um nó HTTP
+   por-item com `batchInterval`). Monta a "fala" = `transcricao_audio` + mensagens.
 5. **juiz IA** (agent + lmChatOpenAi `gpt-4.1-mini`): recebe a fala do analista e os
    top-k artigos (título + trecho de conteúdo). Responde **SOMENTE JSON**:
    `{"veredito":"conforme|parcial|divergente|nao_aplicavel","artigo_id":<id|null>,
