@@ -127,12 +127,13 @@ codeNode('upsert kb_artigos', [-200, 0],
   if (Array.isArray(d) && d[0] && Array.isArray(d[0].embedding)) return d[0].embedding;
   return null;
 }
+function stripAstral(s){ return String(s == null ? '' : s).replace(/[\\u{10000}-\\u{10FFFF}]/gu, ''); }
 function montarLinha(art, vetor){
   return {
     id: art.id,
-    titulo: String(art.titulo == null ? '' : art.titulo).slice(0, 300),
-    categorias: String(art.categorias == null ? '' : art.categorias).slice(0, 300),
-    conteudo_texto: String(art.conteudo_texto == null ? '' : art.conteudo_texto),
+    titulo: stripAstral(art.titulo).slice(0, 300),
+    categorias: stripAstral(art.categorias).slice(0, 300),
+    conteudo_texto: stripAstral(art.conteudo_texto),
     embedding: vetor ? JSON.stringify(vetor) : null,
     updated_movidesk: art.updated_movidesk || null
   };

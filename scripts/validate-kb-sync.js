@@ -81,6 +81,8 @@ if (up) {
   check('montarLinha: serializa embedding em JSON', l.embedding === JSON.stringify([0.1, 0.2]));
   check('montarLinha: campos do artigo preservados', l.id === 7 && l.titulo === 'T' && l.conteudo_texto === 'texto');
   check('montarLinha: sem vetor => embedding null', linha({ id: 7 }, null).embedding === null);
+  check('montarLinha: remove emoji/4-byte (utf8mb3-safe)', linha({ id: 7, conteudo_texto: 'a🔹b', titulo: 'x🚀y' }, [0.1]).conteudo_texto === 'ab' && linha({ id: 7, titulo: 'x🚀y' }, [0.1]).titulo === 'xy');
+  check('montarLinha: preserva acentos/BMP', linha({ id: 7, conteudo_texto: 'Implementação — ção' }, [0.1]).conteudo_texto === 'Implementação — ção');
 }
 
 // Task 4 — conexões
